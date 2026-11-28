@@ -20,8 +20,10 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, 
 
 from . import VERSION, archivo, edicion, fichas, herramientas, herramientas_dibujo
 from .barra_capas import BarraCapas
+from .capas import aplicar_grosores
 from .menu_mapa import armar_menu
 from .dialogo_bloque import DialogoBloque
+from .dialogo_configuracion import DialogoConfiguracion, grosores_predeterminados
 from .dialogos import DialogoFicha, DialogoNuevo, DialogoTurnos, TablaAtributos
 from .dialogo_red import DialogoRed
 from .dialogo_satelital import DialogoSatelital
@@ -193,6 +195,8 @@ class VentanaPrincipal(QMainWindow):
             "alejar": self._accion("A&lejar", self.lienzo.alejar, QKeySequence.StandardKey.ZoomOut),
             "red": self._accion("&Red principal y bomba…", self.abrir_red, "Ctrl+R",
                                 "Une las válvulas a la matriz, dimensiona la red y calcula la bomba"),
+            "configuracion": self._accion("&Configuración…", self.configuracion, None,
+                                          "Base de datos de componentes (.mdb de IRRICAD) y grosor de las líneas"),
             "acerca": self._accion("&Acerca de RiegoLibre", self.acerca_de),
             "deshacer": self._accion("&Deshacer", self.deshacer, QKeySequence.StandardKey.Undo),
             "rehacer": self._accion("&Rehacer", self.rehacer, "Ctrl+Y"),
@@ -251,6 +255,8 @@ class VentanaPrincipal(QMainWindow):
             grupo.addAction(accion)
         menu = self.menuBar().addMenu("&Red y bomba")
         menu.addAction(a["red"])
+        menu = self.menuBar().addMenu("&Configuración")
+        menu.addAction(a["configuracion"])
         menu = self.menuBar().addMenu("A&yuda")
         menu.addAction(a["acerca"])
 
@@ -376,7 +382,8 @@ class VentanaPrincipal(QMainWindow):
             return
         self.pila.push(CambioDatos(self, copy.deepcopy(self.proyecto.datos), copy.deepcopy(datos), texto))
 
-    def _poner_datos(self, datos: dict):
+    def _poner_datos(self, datos: dict, forzar: bool = False):
+        """Pone los datos y vuelve a calcular (con `forzar`, todos los lotes: cambió la base de materiales)."""
         p = self.proyecto
         habia_red = p.red is not None or bool(p.error_red)
         p.datos = copy.deepcopy(datos)
@@ -384,7 +391,7 @@ class VentanaPrincipal(QMainWindow):
         self.lienzo.setEnabled(False)
         try:
             try:
-                en_segundo_plano(self, "Calculando los lotes…", p.disenar)
+                en_segundo_plano(self, "Calculando los lotes…", lambda: p.disenar(forzar=forzar))
             except ValueError as error:  # nombres repetidos u otro dato que impide todo el cálculo
                 p.errores.append(str(error))
             if habia_red and p.subunidades:
@@ -688,7 +695,9 @@ class VentanaPrincipal(QMainWindow):
                 return
             valores = dialogo.valores()
             guardado.setValue("epsg", valores["epsg"])
-        self._cambiar_proyecto(ProyectoRiego.nuevo(**valores), False)
+        proyecto = ProyectoRiego.nuevo(**valores)
+        aplicar_grosores(proyecto.estilos_capas, grosores_predeterminados())
+        self._cambiar_proyecto(proyecto, False)
         self.usar_herramienta("lote")
 
     def abrir(self, ruta=None):
@@ -721,6 +730,7 @@ class VentanaPrincipal(QMainWindow):
         except Exception as error:  # el diseño puede venir con cualquier dato malo
             QMessageBox.warning(self, "RiegoLibre", f"No se pudo importar el diseño:\n{error}")
             return
+        aplicar_grosores(proyecto.estilos_capas, grosores_predeterminados())
         self._cambiar_proyecto(proyecto, True)
         self._recordar_carpeta(ruta)
         cumplen = sum(1 for s in proyecto.subunidades if not s.motivos)
@@ -1015,6 +1025,33 @@ class VentanaPrincipal(QMainWindow):
     def _red_calculada(self):
         self._actualizar(conservar_vista=True)
         self._marcar(True)
+
+    def configuracion(self):
+        """Ventana «Configuración» (como «Settings» de IRRICAD): base de componentes y grosor de las líneas."""
+        dialogo = DialogoConfiguracion(self.proyecto.estilos_capas, self)
+        dialogo.exec()
+        if dialogo.base_fue_cambiada:
+            self.base_cambiada()
+        elif dialogo.grosores_cambiados:
+            self._estilo_capa(None)
+
+    def base_cambiada(self):
+        """Con otra base de materiales se vuelven a calcular todos los lotes (y la red, si estaba calculada)."""
+        if self.dialogo_red is not None:  # sus listas de tuberías son de la base anterior
+            self.dialogo_red.close()
+            self.dialogo_red = None
+        if not self.proyecto.datos.get("lotes"):
+            self._actualizar(conservar_vista=True)
+            return
+        self._poner_datos(self.proyecto.datos, forzar=True)
+        if self.proyecto.errores:  # p. ej. el emisor o la tubería del diseño no están en la base nueva
+            QMessageBox.warning(self, "RiegoLibre",
+                                "El diseño se volvió a calcular con la nueva base de datos, pero hay lotes con "
+                                "errores:\n\n" + "\n".join(self.proyecto.errores[:10]) +
+                                "\n\nElija otros materiales en «Editar → Bloque de goteo del proyecto».")
+        else:
+            self.statusBar().showMessage("Base de datos de componentes cambiada: el diseño se volvió a calcular "
+                                         "con ella.", 15000)
 
     def acerca_de(self):
         QMessageBox.about(self, "Acerca de RiegoLibre",

@@ -1,0 +1,192 @@
+# Copyright (C) 2026 Jhonatan Chilet
+# SPDX-License-Identifier: GPL-3.0-only
+# RiegoLibre: software libre; ver los archivos LICENSE y NOTICE (autoría y condiciones adicionales).
+"""Ventana «Configuración» del programa de escritorio (como «Settings» de IRRICAD): base de componentes y grosores.
+
+La base de materiales y los ajustes del programa van a una carpeta temporal: la prueba no toca los del usuario.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from riegolibre.nucleo.base_datos import VARIABLE_RUTA, base_activa, recargar_base
+from riegolibre_escritorio.capas import (CAPAS, LINEAS_RIEGO, aplicar_grosores, completar_estilos,
+                                         grosores_por_omision, limpiar_grosores)
+from tests.test_escritorio import datos_prueba, escribir
+
+try:
+    import PySide6  # noqa: F401
+    HAY_PYSIDE = "qgis" not in sys.modules
+except ImportError:
+    HAY_PYSIDE = False
+
+MDB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "irricad_jet4.mdb")
+
+
+class PruebasGrosores(unittest.TestCase):
+    def test_por_omision_son_los_de_las_capas(self):
+        self.assertEqual(grosores_por_omision(), {n: CAPAS[n][2] for n in LINEAS_RIEGO})
+        self.assertEqual(set(LINEAS_RIEGO), {"LATERALES", "PORTALATERALES", "MATRIZ_DIBUJADA", "RED_PRINCIPAL"})
+
+    def test_limpiar_ignora_lo_invalido(self):
+        self.assertEqual(limpiar_grosores({"LATERALES": "2.5", "LOTES": 3, "RED_PRINCIPAL": 99,
+                                           "PORTALATERALES": "x", "MATRIZ_DIBUJADA": 0.1}),
+                         {"LATERALES": 2.5, "MATRIZ_DIBUJADA": 0.1})
+        self.assertEqual(limpiar_grosores(None), {})
+        self.assertEqual(limpiar_grosores([1, 2]), {})
+
+    def test_aplicar(self):
+        estilos = completar_estilos(None)
+        self.assertFalse(aplicar_grosores(estilos, grosores_por_omision()))
+        self.assertTrue(aplicar_grosores(estilos, {"LATERALES": 3.0}))
+        self.assertEqual(estilos["LATERALES"]["ancho"], 3.0)
+        self.assertEqual(estilos["LOTES"]["ancho"], CAPAS["LOTES"][2])
+
+
+@unittest.skipUnless(HAY_PYSIDE, "hace falta PySide6 (y no el Python de QGIS)")
+class PruebasDialogo(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from PySide6.QtCore import QSettings
+        from riegolibre_escritorio import dialogo_configuracion, estilo, ventana
+        self.carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.carpeta.cleanup)
+        self.ruta_base = os.path.join(self.carpeta.name, "RiegoLibre", "base_datos.json")
+        ajustes = os.path.join(self.carpeta.name, "ajustes.ini")
+        parches = [mock.patch.dict(os.environ, {VARIABLE_RUTA: self.ruta_base}),
+                   mock.patch.object(estilo, "ajustes", lambda: QSettings(ajustes, QSettings.Format.IniFormat)),
+                   mock.patch.object(dialogo_configuracion, "QMessageBox"),
+                   mock.patch.object(ventana, "QMessageBox")]
+        for parche in parches:
+            parche.start()
+            self.addCleanup(parche.stop)
+        self.addCleanup(recargar_base)
+        recargar_base()
+        self.mensajes = dialogo_configuracion.QMessageBox
+        self.ventana_mensajes = ventana.QMessageBox
+        self.mensajes.question.return_value = self.mensajes.StandardButton.Yes
+        self.modulo = dialogo_configuracion
+        self.ventana = ventana.VentanaPrincipal()
+        self.addCleanup(self.ventana.deleteLater)
+
+    def dialogo(self):
+        d = self.modulo.DialogoConfiguracion(self.ventana.proyecto.estilos_capas, self.ventana)
+        self.addCleanup(d.deleteLater)
+        return d
+
+    def test_menu_configuracion(self):
+        titulos = [a.text().replace("&", "") for a in self.ventana.menuBar().actions()]
+        self.assertIn("Configuración", titulos)
+        self.assertLess(titulos.index("Red y bomba"), titulos.index("Configuración"))
+        self.assertLess(titulos.index("Configuración"), titulos.index("Ayuda"))
+
+    def test_importar_y_volver_al_generico(self):
+        d = self.dialogo()
+        self.assertEqual(d.edit_base.text(), "Catálogo genérico de RiegoLibre")
+        self.assertFalse(d.boton_generico.isEnabled())
+        recibida = []
+        d.base_cambiada.connect(lambda: recibida.append(True))
+
+        resultado = d.importar(MDB)
+        self.assertTrue(os.path.exists(self.ruta_base))
+        self.assertEqual(base_activa().resumen(), resultado.base.resumen())
+        self.assertEqual(d.edit_base.text(), os.path.abspath(MDB))
+        self.assertIn("Tuberías: 4", d.etiqueta_resumen.text())
+        self.assertTrue(d.boton_generico.isEnabled())
+        self.assertTrue(d.base_fue_cambiada)
+        self.assertEqual(recibida, [True])
+        self.assertIn("Laterales con gotero: 2", self.modulo.informe_importacion(resultado))
+
+        d.volver_al_generico()
+        self.assertIsNone(base_activa())
+        self.assertTrue(os.path.exists(self.ruta_base + ".bak"))
+        self.assertEqual(d.edit_base.text(), "Catálogo genérico de RiegoLibre")
+
+    def test_mdb_malo_se_avisa(self):
+        d = self.dialogo()
+        malo = escribir(self.carpeta.name, "malo.mdb", "no es una base")
+        with mock.patch.object(self.modulo.QFileDialog, "getOpenFileName", return_value=(malo, "")):
+            d.elegir_mdb()
+        self.mensajes.warning.assert_called_once()
+        self.assertIsNone(base_activa())
+        self.assertFalse(d.base_fue_cambiada)
+
+    def test_grosores_al_aceptar_y_predeterminados(self):
+        v = self.ventana
+        v.importar_mcp(escribir(self.carpeta.name, "Prueba_datos.json", datos_prueba()))
+        d = self.dialogo()
+        self.assertEqual(d.grosores(), grosores_por_omision())
+        d.cajas_grosor["LATERALES"].setValue(3.0)
+        d.guardar_predeterminados()
+        d.cajas_grosor["LATERALES"].setValue(5.0)
+        d.restaurar_predeterminados()
+        self.assertEqual(d.cajas_grosor["LATERALES"].value(), 3.0)
+        d.cajas_grosor["PORTALATERALES"].setValue(4.0)
+        d.accept()
+        self.assertTrue(d.grosores_cambiados)
+        self.assertEqual(v.proyecto.estilos_capas["LATERALES"]["ancho"], 3.0)
+        self.assertEqual(v.proyecto.estilos_capas["PORTALATERALES"]["ancho"], 4.0)
+        v._estilo_capa(None)
+        self.assertEqual(v.lienzo.capas["LATERALES"].elementos[0].pen().widthF(), 3.0)
+
+        # Proyecto nuevo: los grosores guardados como predeterminados (no los 4.0 de este proyecto)
+        v.setWindowModified(False)
+        v.nuevo({"nombre": "Vacío", "epsg": 32717, "terreno": None, "referencia": None})
+        self.assertEqual(v.proyecto.estilos_capas["LATERALES"]["ancho"], 3.0)
+        self.assertEqual(v.proyecto.estilos_capas["PORTALATERALES"]["ancho"], CAPAS["PORTALATERALES"][2])
+
+    def test_cancelar_no_cambia_los_grosores(self):
+        d = self.dialogo()
+        d.cajas_grosor["LATERALES"].setValue(6.0)
+        d.reject()
+        self.assertFalse(d.grosores_cambiados)
+        self.assertEqual(self.ventana.proyecto.estilos_capas["LATERALES"]["ancho"], CAPAS["LATERALES"][2])
+
+    def test_otra_base_vuelve_a_calcular_todo(self):
+        v = self.ventana
+        v.importar_mcp(escribir(self.carpeta.name, "Prueba_datos.json", datos_prueba()))
+        v.abrir_red()
+        v.dialogo_red.calcular()
+        self.assertIsNotNone(v.proyecto.red)
+        self.modulo.importar_mdb(MDB)
+        llamadas = []
+        original = v.proyecto.disenar
+        with mock.patch.object(v.proyecto, "disenar",
+                               side_effect=lambda forzar=False: (llamadas.append(forzar), original(forzar))):
+            v.base_cambiada()
+        self.assertEqual(llamadas, [True])
+        self.assertIsNone(v.dialogo_red)
+        # La base de prueba no tiene la manguera del diseño: se avisa para elegir otros materiales
+        self.assertEqual(v.tabla_subunidades.rowCount(), 0)
+        self.ventana_mensajes.warning.assert_called_once()
+        self.assertIn("Bloque de goteo del proyecto", self.ventana_mensajes.warning.call_args[0][2])
+
+        # De vuelta al catálogo genérico, el diseño vuelve a calcularse sin errores
+        self.modulo.desactivar_base()
+        self.ventana_mensajes.reset_mock()
+        v.base_cambiada()
+        self.ventana_mensajes.warning.assert_not_called()
+        self.assertEqual(v.tabla_subunidades.rowCount(), 3)
+
+    def test_la_red_se_recalcula_con_la_base_nueva(self):
+        v = self.ventana
+        v.importar_mcp(escribir(self.carpeta.name, "Prueba_datos.json", datos_prueba()))
+        v.abrir_red()
+        v.dialogo_red.calcular()
+        red = v.proyecto.red
+        v.base_cambiada()  # misma base (genérica): todo se recalcula, también la red
+        self.assertEqual(v.tabla_subunidades.rowCount(), 3)
+        self.assertIsNotNone(v.proyecto.red)
+        self.assertIsNot(v.proyecto.red, red)
+
+
+if __name__ == "__main__":
+    unittest.main()

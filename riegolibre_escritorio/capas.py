@@ -37,6 +37,42 @@ def estilos_por_omision() -> Dict[str, dict]:
     return estilos
 
 
+# Grosores de la ventana Configuración («Irrigation - Design Specific → Lines» de IRRICAD): capa y texto
+LINEAS_RIEGO = {
+    "LATERALES": "Laterales",
+    "PORTALATERALES": "Portalaterales (tuberías de zona)",
+    "MATRIZ_DIBUJADA": "Tubería matriz",
+    "RED_PRINCIPAL": "Red principal calculada",
+}
+
+
+def grosores_por_omision() -> Dict[str, float]:
+    return {nombre: CAPAS[nombre][2] for nombre in LINEAS_RIEGO}
+
+
+def limpiar_grosores(grosores) -> Dict[str, float]:
+    """Los grosores válidos de `grosores` (capas de LINEAS_RIEGO, números de 0.1 a 12 px); ignora lo demás."""
+    limpios = {}
+    for nombre, valor in (grosores or {}).items() if isinstance(grosores, dict) else ():
+        try:
+            valor = float(valor)
+        except (TypeError, ValueError):
+            continue
+        if nombre in LINEAS_RIEGO and 0.1 <= valor <= 12.0:
+            limpios[nombre] = valor
+    return limpios
+
+
+def aplicar_grosores(estilos: Dict[str, dict], grosores) -> bool:
+    """Pone en `estilos` (en el sitio) los grosores dados; devuelve True si cambió alguno."""
+    cambio = False
+    for nombre, valor in limpiar_grosores(grosores).items():
+        if estilos[nombre]["ancho"] != valor:
+            estilos[nombre]["ancho"] = valor
+            cambio = True
+    return cambio
+
+
 def completar_estilos(estilos: Optional[dict]) -> Dict[str, dict]:
     """Estilos de todas las capas: los guardados encima de los por omisión (ignora capas y claves desconocidas)."""
     completos = estilos_por_omision()

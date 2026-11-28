@@ -163,3 +163,17 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   `HerramientaDireccion` (fuera de la barra) da el azimut de 0 a 180° (`edicion.azimut_de`). Esc u otra herramienta:
   se aplica el bloque con la dirección que tenía. Vale también al editar un lote existente.
 - Falta la prueba a mano del usuario.
+
+## Menú «Configuración» (2026-11-27)
+- Pedido del usuario con capturas de IRRICAD («Settings», pestaña «Irrigation - Design Specific»): el programa no tenía
+  dónde cargar la base de datos. `dialogo_configuracion.py`: pestaña «Riego: diseño» con «Base de datos de componentes»
+  (ruta del último .mdb en los ajustes, `configuracion/base_mdb`; «…» importa con `importar_irricad` y guarda en
+  `ruta_base_usuario()`, la misma base del complemento; «Volver al catálogo genérico») y «Líneas» (grosor de LATERALES,
+  PORTALATERALES, MATRIZ_DIBUJADA y RED_PRINCIPAL, `capas.LINEAS_RIEGO`). Los «Wires» de IRRICAD no aplican.
+- Los grosores se aplican al proyecto abierto al Aceptar; «Guardar como predeterminados» los guarda en los ajustes
+  (`configuracion/grosores`) y se ponen en cada proyecto nuevo o diseño importado del MCP; los proyectos que se abren
+  conservan los suyos.
+- Otra base: `VentanaPrincipal.base_cambiada` cierra la ventana de la red y recalcula todos los lotes
+  (`disenar(forzar=True)`) y la red si estaba calculada; si el emisor o la tubería del diseño no están en la base
+  nueva, avisa que se elijan otros en «Bloque de goteo del proyecto».
+- Las pruebas usan `RIEGOLIBRE_BASE` y un QSettings .ini temporales: nunca tocar la base ni los ajustes del usuario.
