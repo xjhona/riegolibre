@@ -35,7 +35,7 @@ Repositorio: https://github.com/xjhona/riegolibre (rama `main`, cuenta gh `xjhon
   `plugin.py`). Si no guarda relación con ninguna, se crea una pestaña nueva. Nunca un botón suelto fuera de ellas.
 - Tema visual (claro/oscuro, grises, Bahnschrift): `riegolibre/gui/tema.py`. Todo `QDialog` nuevo llama `aplicar_tema(self)`
   justo después de `super().__init__` y las gráficas `pintar_figura(figura)` antes de `self.lienzo.draw()` (`tests/test_tema.py`
-  lo exige). Los colores de estado (verde/rojo) y de turnos NO se tocan. Aplicado a todas las ventanas; faltan iconos SVG,
+  lo exige). Los colores de estado (verde/rojo) y de turnos NO se tocan. Aplicado a todas las ventanas; faltan iconos en el complemento (el programa de escritorio ya tiene los suyos, `iconos.py`),
   el CSS verde de la memoria (la vista previa es una hoja blanca) y aclarar la serie marrón del terreno en oscuro.
   Para capturas: correr con la plataforma `windows` (no `offscreen`, que rompe la fuente) y `WA_DontShowOnScreen`.
 - Todo `.py` nuevo empieza con las tres líneas de autoría (copiarlas de otro archivo; `tests/test_autoria.py` lo exige).

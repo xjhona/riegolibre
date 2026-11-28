@@ -12,14 +12,15 @@ import copy
 import os
 from typing import Optional
 
-from PySide6.QtCore import QEventLoop, QRectF, QThread, Qt, Signal
+from PySide6.QtCore import QEventLoop, QRectF, QSize, QThread, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QUndoCommand, QUndoStack
 from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, QHeaderView, QLabel, QMainWindow,
                                QMenu, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QToolBar,
                                QToolButton)
 
-from . import VERSION, archivo, edicion, fichas, herramientas, herramientas_dibujo
+from . import VERSION, archivo, edicion, fichas, herramientas, herramientas_dibujo, iconos
 from .barra_capas import BarraCapas
+from .barra_propiedades import BarraPropiedades
 from .capas import aplicar_grosores
 from .menu_mapa import armar_menu
 from .dialogo_bloque import DialogoBloque
@@ -28,7 +29,7 @@ from .dialogos import DialogoFicha, DialogoNuevo, DialogoTurnos, TablaAtributos
 from .dialogo_red import DialogoRed
 from .dialogo_satelital import DialogoSatelital
 from .dialogo_terreno import DialogoCurvas, DialogoDibujo
-from .estilo import ROJO, TEMAS, VERDE, aplicar_tema, tema_actual
+from .estilo import ROJO, TEMAS, VERDE, aplicar_tema, paleta, tema_actual
 from .lienzo import Lienzo, dibujar_proyecto
 from .modelo import ProyectoRiego
 
@@ -38,6 +39,13 @@ FILTRO_DXF = "Dibujo de CAD (*.dxf)"
 FILTRO_IMAGEN = "Imagen con archivo de mundo (*.jpg *.jpeg *.png)"
 FALTAN_LIBRERIAS = ("Para leer el DXF faltan librerías de Python ({}). Instálelas con:\n"
                     "python -m pip install -r requisitos_escritorio.txt")
+# acción: icono de `iconos.py` (las herramientas del mapa usan el icono de su mismo nombre)
+ICONOS_ACCIONES = {
+    "nuevo": "nuevo", "abrir": "abrir", "guardar": "guardar", "deshacer": "deshacer", "rehacer": "rehacer",
+    "borrar": "borrar", "importar_mcp": "importar", "memoria": "memoria", "bloque": "bloque", "goteo": "bloque",
+    "turnos": "turnos", "red": "red", "curvas": "curvas", "dibujo": "dxf", "satelital": "satelital",
+    "ver_todo": "ver_todo", "acercar": "acercar", "alejar": "alejar", "configuracion": "configuracion",
+}
 
 
 class _Trabajo(QThread):
@@ -167,6 +175,7 @@ class VentanaPrincipal(QMainWindow):
 
         self._crear_acciones()
         self._crear_herramientas()
+        self._crear_barras_iconos()
         self._actualizar()
 
     # ------------------------------------------------------------ menús
@@ -251,7 +260,7 @@ class VentanaPrincipal(QMainWindow):
             accion = temas.addAction(texto)
             accion.setCheckable(True)
             accion.setChecked(nombre == tema_actual())
-            accion.triggered.connect(lambda _=False, n=nombre: aplicar_tema(QApplication.instance(), n))
+            accion.triggered.connect(lambda _=False, n=nombre: self.cambiar_tema(n))
             grupo.addAction(accion)
         menu = self.menuBar().addMenu("&Red y bomba")
         menu.addAction(a["red"])
@@ -260,28 +269,68 @@ class VentanaPrincipal(QMainWindow):
         menu = self.menuBar().addMenu("A&yuda")
         menu.addAction(a["acerca"])
 
-        barra = QToolBar("Herramientas", self)
+        self._estado_deshacer()
+
+    def _crear_barras_iconos(self):
+        """Barra de iconos arriba, como la de IRRICAD (proyecto, edición, riego, diseño, terreno, zooms) y, en una
+        segunda fila, la barra de propiedades (capa, color, grosor, tipo de línea) y las figuras del dibujo libre."""
+        a, h = self.acciones, self.acciones_herramientas
+        barra = QToolBar("Barra de iconos", self)
         barra.setObjectName("herramientas")
         barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        for clave in ("nuevo", "abrir", "guardar", "importar_mcp", None, "deshacer", "rehacer", None, "ver_todo",
-                      "acercar", "alejar", None, "turnos", "red"):
-            barra.addSeparator() if clave is None else barra.addAction(a[clave])
+        barra.setIconSize(QSize(24, 24))
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        for accion in (a["nuevo"], a["abrir"], a["guardar"], None, a["deshacer"], a["rehacer"], a["borrar"], None,
+                       a["importar_mcp"], a["memoria"], None, h["lote"], a["bloque"], h["fuente"], h["matriz"], None,
+                       a["turnos"], a["red"], None, a["curvas"], a["dibujo"], a["satelital"], None, h["seleccion"],
+                       h["info"], a["ver_todo"], a["acercar"], a["alejar"], None, a["configuracion"]):
+            barra.addSeparator() if accion is None else barra.addAction(accion)
         self.addToolBar(barra)
-        self._estado_deshacer()
+        self.barra_iconos = barra
+
+        self.addToolBarBreak()
+        self.barra_propiedades = BarraPropiedades(self.barra_capas, self)
+        self.barra_propiedades.setIconSize(QSize(24, 24))
+        self.barra_propiedades.addSeparator()
+        for clase, _, _ in herramientas_dibujo.HERRAMIENTAS_DIBUJO:
+            self.barra_propiedades.addAction(h[clase.nombre])
+        self.addToolBar(self.barra_propiedades)
+        self._poner_iconos()
+
+    def _poner_iconos(self):
+        """Iconos de las acciones y estilo de las barras en el tema actual (se repite al cambiar de tema)."""
+        for clave, nombre in ICONOS_ACCIONES.items():
+            self.acciones[clave].setIcon(iconos.icono(nombre))
+        for nombre, accion in self.acciones_herramientas.items():
+            accion.setIcon(iconos.icono(nombre))
+        p = paleta()
+        hoja = (f"QToolBar {{ spacing: 1px; border: none; }} "
+                f"QToolBar QToolButton {{ border: 1px solid transparent; padding: 2px; min-height: 0px; }} "
+                f"QToolBar QToolButton:hover {{ background-color: {p['superficie']}; border-color: {p['borde']}; "
+                f"color: {p['texto']}; }} "
+                f"QToolBar QToolButton:checked {{ background-color: {p['superficie']}; border-color: {p['texto']}; }} "
+                f"QToolBar QToolButton:pressed {{ background-color: {p['borde']}; }}")
+        for barra in (self.barra_iconos, self.barra_propiedades, self.barra_dibujo):
+            barra.setStyleSheet(hoja)
+        self.barra_propiedades.refrescar()
+
+    def cambiar_tema(self, nombre: str):
+        aplicar_tema(QApplication.instance(), nombre)
+        self._poner_iconos()
 
     def _crear_herramientas(self):
         """Barra vertical de dibujo a la izquierda, como en IRRICAD; una herramienta activa a la vez."""
-        textos = {"seleccion": ("↖  Seleccionar", "Seleccionar y editar lotes, tramos de matriz y la fuente"),
-                  "lote": ("▱  Lote", "Dibujar un lote (área de riego): clics en sus vértices. Con una figura "
+        textos = {"seleccion": ("Seleccionar", "Seleccionar y editar lotes, tramos de matriz y la fuente"),
+                  "lote": ("Lote", "Dibujar un lote (área de riego): clics en sus vértices. Con una figura "
                            "cerrada del dibujo seleccionada, ofrece volverla bloque de goteo"),
-                  "fuente": ("◉  Fuente de agua", "Ubicar la fuente de agua (bomba y cabezal); reemplaza la anterior"),
-                  "matriz": ("╱  Tubería matriz", "Dibujar la tubería matriz desde la fuente"),
-                  "info": ("ⓘ  Información", "Información del objeto: clic en un lote, válvula, tramo o fuente")}
+                  "fuente": ("Fuente de agua", "Ubicar la fuente de agua (bomba y cabezal); reemplaza la anterior"),
+                  "matriz": ("Tubería matriz", "Dibujar la tubería matriz desde la fuente"),
+                  "info": ("Información", "Información del objeto: clic en un lote, válvula, tramo o fuente")}
         barra = QToolBar("Dibujo", self)
         barra.setObjectName("dibujo")
         barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        barra.setIconSize(QSize(20, 20))
         grupo = QActionGroup(self)
         self.herramientas = {}
         self.acciones_herramientas = {}
@@ -299,6 +348,8 @@ class VentanaPrincipal(QMainWindow):
             self.herramientas[clase.nombre] = herramienta
             self.acciones_herramientas[clase.nombre] = accion
         self._crear_boton_dibujo(barra, grupo)
+        for nombre, accion in self.acciones_herramientas.items():  # antes de medir el ancho de los botones
+            accion.setIcon(iconos.icono(nombre))
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, barra)
         botones = [b for b in (barra.widgetForAction(a) for a in self.acciones_herramientas.values()) if b is not None]
         botones.append(self.boton_dibujo)
@@ -323,7 +374,8 @@ class VentanaPrincipal(QMainWindow):
         submenu = self.menu_dibujo.addMenu("Dibujo libre (capa DIBUJO)")
         boton = QToolButton(self)
         boton.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        boton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        boton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        boton.setIconSize(QSize(20, 20))
         boton.setMenu(menu)
         for clase, texto, ayuda in herramientas_dibujo.HERRAMIENTAS_DIBUJO:
             accion = QAction(texto, self)

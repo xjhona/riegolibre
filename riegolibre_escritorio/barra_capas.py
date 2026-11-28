@@ -26,6 +26,7 @@ class BarraCapas(QWidget):
 
     visibilidad = Signal(str, bool)
     estilo_cambiado = Signal(str)
+    capa_elegida = Signal(str)  # cambió la capa elegida o sus propiedades (la barra de propiedades se pone al día)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -141,6 +142,7 @@ class BarraCapas(QWidget):
         nombre = self.capa_actual()
         if nombre is None or not self.estilos:
             self.grupo.setEnabled(False)
+            self.capa_elegida.emit("")
             return
         estilo = self.estilos[nombre]
         self._cargando = True
@@ -158,6 +160,7 @@ class BarraCapas(QWidget):
             self.caja_transparencia.setValue(int(estilo.get("transparencia", 0)))
         self.descripcion.setText(CAPAS[nombre][3])
         self._cargando = False
+        self.capa_elegida.emit(nombre)
 
     # ------------------------------------------------------------ cambios
 

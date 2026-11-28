@@ -145,10 +145,10 @@ class HerramientaArco(HerramientaPuntosFijos):
 
 # (clase, texto del menú, ayuda)
 HERRAMIENTAS_DIBUJO = [
-    (HerramientaPolilinea, "⌇  Polilínea", "Dibujar una polilínea en la capa DIBUJO: clics en sus vértices"),
-    (HerramientaLinea, "╱  Línea", "Dibujar una línea recta en la capa DIBUJO: dos clics"),
-    (HerramientaPoligono, "⬠  Polígono", "Dibujar un polígono cerrado en la capa DIBUJO: clics en sus vértices"),
-    (HerramientaRectangulo, "▭  Rectángulo", "Dibujar un rectángulo en la capa DIBUJO: dos esquinas opuestas"),
-    (HerramientaCirculo, "◯  Circunferencia", "Dibujar una circunferencia en la capa DIBUJO: centro y radio"),
-    (HerramientaArco, "◠  Arco", "Dibujar un arco en la capa DIBUJO: inicio, punto intermedio y final"),
+    (HerramientaPolilinea, "Polilínea", "Dibujar una polilínea en la capa DIBUJO: clics en sus vértices"),
+    (HerramientaLinea, "Línea", "Dibujar una línea recta en la capa DIBUJO: dos clics"),
+    (HerramientaPoligono, "Polígono", "Dibujar un polígono cerrado en la capa DIBUJO: clics en sus vértices"),
+    (HerramientaRectangulo, "Rectángulo", "Dibujar un rectángulo en la capa DIBUJO: dos esquinas opuestas"),
+    (HerramientaCirculo, "Circunferencia", "Dibujar una circunferencia en la capa DIBUJO: centro y radio"),
+    (HerramientaArco, "Arco", "Dibujar un arco en la capa DIBUJO: inicio, punto intermedio y final"),
 ]

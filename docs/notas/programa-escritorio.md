@@ -177,3 +177,13 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   (`disenar(forzar=True)`) y la red si estaba calculada; si el emisor o la tubería del diseño no están en la base
   nueva, avisa que se elijan otros en «Bloque de goteo del proyecto».
 - Las pruebas usan `RIEGOLIBRE_BASE` y un QSettings .ini temporales: nunca tocar la base ni los ajustes del usuario.
+
+## Barra de iconos y barra de propiedades (2026-11-28)
+- Pedido del usuario con captura de las dos filas de iconos de IRRICAD. Iconos propios (no se copian los de IRRICAD:
+  derechos de autor), dibujados con QPainter en una cuadrícula de 24 × 24 con la tinta del tema y colores de riego
+  (`iconos.py`, `DIBUJOS`); `VentanaPrincipal.cambiar_tema` los vuelve a dibujar. Sin archivos SVG.
+- Fila 1 (`_crear_barras_iconos`): solo funciones que existen; las de IRRICAD que faltan (aspersores, cables,
+  informes, texto, sombreado…) no tienen botón. Las herramientas del mapa comparten su QAction con la barra vertical.
+- Fila 2 (`barra_propiedades.py`): capa, color, grosor y tipo de línea; no guarda nada: maneja los controles de
+  `BarraCapas` (señal nueva `capa_elegida`), y después las figuras del dibujo libre.
+- Los textos de las herramientas ya no llevan glifos (↖, ▱…): la barra vertical muestra icono y texto.
