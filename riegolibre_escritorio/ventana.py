@@ -199,7 +199,8 @@ class VentanaPrincipal(QMainWindow):
             "goteo": self._accion("&Bloque de goteo del proyecto…", self.editar_goteo, None,
                                   "Emisor, lateral, hileras, portalateral y válvula para todos los lotes"),
             "bloque": self._accion("Bloque de goteo del &lote seleccionado…", self.editar_lote_seleccionado,
-                                   "Ctrl+B"),
+                                   "Ctrl+B", "Con una figura cerrada del dibujo seleccionada, la vuelve un "
+                                   "bloque de goteo (como «Tape Irrigation Block» de IRRICAD)"),
             "turnos": self._accion("&Turnos de riego…", self.editar_turnos, "Ctrl+T"),
             "borrar": self._accion("&Borrar lo seleccionado", self.borrar_seleccion),
             "curvas": self._accion("Importar &curvas de nivel (DXF)…", self.importar_curvas, None,
@@ -266,7 +267,8 @@ class VentanaPrincipal(QMainWindow):
     def _crear_herramientas(self):
         """Barra vertical de dibujo a la izquierda, como en IRRICAD; una herramienta activa a la vez."""
         textos = {"seleccion": ("↖  Seleccionar", "Seleccionar y editar lotes, tramos de matriz y la fuente"),
-                  "lote": ("▱  Lote", "Dibujar un lote (área de riego): clics en sus vértices"),
+                  "lote": ("▱  Lote", "Dibujar un lote (área de riego): clics en sus vértices. Con una figura "
+                           "cerrada del dibujo seleccionada, ofrece volverla bloque de goteo"),
                   "fuente": ("◉  Fuente de agua", "Ubicar la fuente de agua (bomba y cabezal); reemplaza la anterior"),
                   "matriz": ("╱  Tubería matriz", "Dibujar la tubería matriz desde la fuente"),
                   "info": ("ⓘ  Información", "Información del objeto: clic en un lote, válvula, tramo o fuente")}
@@ -335,6 +337,10 @@ class VentanaPrincipal(QMainWindow):
         self.boton_dibujo = boton
 
     def usar_herramienta(self, nombre: str):
+        if nombre == "lote" and edicion.es_contorno(self.proyecto.datos, self.seleccion):
+            # como el «Tape Irrigation Block» de IRRICAD con algo seleccionado: ofrece usar esa figura
+            if self.bloque_desde_dibujo(self.seleccion[1]):
+                return  # ya volvió a Seleccionar (o espera los dos clics de la dirección)
         self.acciones_herramientas[nombre].setChecked(True)
         if nombre.startswith("dibujo_"):
             self.boton_dibujo.setDefaultAction(self.acciones_herramientas[nombre])
@@ -409,7 +415,13 @@ class VentanaPrincipal(QMainWindow):
 
     def seleccion_cambiada(self, objeto):
         self.tabla_atributos.marcar(objeto)
-        self.acciones["bloque"].setEnabled(bool(objeto and objeto[0] == "lote"))
+        self._estado_bloque()
+
+    def _estado_bloque(self):
+        """«Bloque de goteo» vale para un lote o para una figura cerrada del dibujo (la vuelve bloque)."""
+        objeto = self.seleccion
+        self.acciones["bloque"].setEnabled(bool(objeto and objeto[0] == "lote")
+                                           or edicion.es_contorno(self.proyecto.datos, objeto))
 
     def _elegir_en_tabla(self, objeto):
         self.seleccionar_objeto(objeto)
@@ -464,27 +476,84 @@ class VentanaPrincipal(QMainWindow):
             QMessageBox.warning(self, "RiegoLibre", f"No se pudo abrir el bloque de goteo:\n{error}")
             return None
 
-    def editar_lote(self, indice: int):
-        """Cuadro del bloque de goteo del lote (también al terminar de dibujarlo)."""
-        datos = self.proyecto.datos
-        if not 0 <= indice < len(datos.get("lotes", [])):
+    def editar_lote(self, indice: int, base: Optional[dict] = None, texto: Optional[str] = None):
+        """Cuadro del bloque de goteo del lote (también al terminar de dibujarlo). `base`: los datos sobre los que se
+        abre (por omisión, los del proyecto; al crear el bloque desde el dibujo, los que ya traen el lote nuevo):
+        si se cancela no cambia nada."""
+        base = self.proyecto.datos if base is None else base
+        if not 0 <= indice < len(base.get("lotes", [])):
             return
-        dialogo = self._dialogo_bloque(indice)
-        if dialogo is None or dialogo.exec() != QDialog.DialogCode.Accepted:
-            return
-        self.aplicar_bloque(indice, *dialogo.cambios())
-
-    def aplicar_bloque(self, indice, goteo: dict, lote: dict):
         try:
-            nuevos = edicion.cambiar_lote(edicion.cambiar_goteo(self.proyecto.datos, goteo), indice, lote)
+            dialogo = DialogoBloque(base, indice, parent=self)
+        except Exception as error:  # la base de datos de materiales puede faltar o estar dañada
+            QMessageBox.warning(self, "RiegoLibre", f"No se pudo abrir el bloque de goteo:\n{error}")
+            return
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.aplicar_bloque(indice, *dialogo.cambios(), base=base, texto=texto,
+                            direccion_en_mapa=dialogo.direccion_en_mapa)
+
+    def aplicar_bloque(self, indice, goteo: dict, lote: dict, base: Optional[dict] = None,
+                       texto: Optional[str] = None, direccion_en_mapa: bool = False):
+        base = self.proyecto.datos if base is None else base
+        try:
+            nuevos = edicion.cambiar_lote(edicion.cambiar_goteo(base, goteo), indice, lote)
         except ValueError as error:
             QMessageBox.warning(self, "RiegoLibre", str(error))
             return
-        self.aplicar(nuevos, f"Bloque de goteo de «{nuevos['lotes'][indice]['nombre']}»")
+        texto = texto or f"Bloque de goteo de «{nuevos['lotes'][indice]['nombre']}»"
+        if direccion_en_mapa:
+            self.pedir_direccion(nuevos, indice, texto)
+        else:
+            self.aplicar(nuevos, texto)
+
+    def pedir_direccion(self, nuevos: dict, indice: int, texto: str):
+        """Dos clics en el mapa dan la dirección de los laterales del lote; luego se aplica todo el bloque en un solo
+        paso de deshacer. Con Esc (u otra herramienta) se aplica igual, con la dirección que tenía."""
+
+        def al_terminar(azimut):
+            self.usar_herramienta("seleccion")
+            datos = nuevos
+            if azimut is not None:
+                datos = edicion.cambiar_lote(nuevos, indice, {"azimut_laterales_deg": azimut})
+            self.aplicar(datos, texto)
+            if azimut is None:
+                self.mensaje("Dirección de los laterales sin cambiar.")
+            else:
+                self.mensaje(f"Dirección de los laterales: azimut {azimut:.1f}°.")
+
+        self.lienzo.fijar_herramienta(herramientas.HerramientaDireccion(self.lienzo, self, al_terminar))
+        self.lienzo.setFocus()
+
+    def bloque_desde_dibujo(self, i: int, preguntar: bool = True) -> bool:
+        """La figura cerrada i del dibujo pasa a ser un lote con su bloque de goteo (aviso de IRRICAD «Create
+        block / block entities from selected items. Continue?»). False si no se hizo."""
+        datos = self.proyecto.datos
+        if not edicion.es_contorno(datos, ("dibujo", i)):
+            self.mensaje("Solo una figura cerrada del dibujo (rectángulo, polígono, circunferencia o polilínea "
+                         "cerrada) puede ser un bloque de goteo.")
+            return False
+        if preguntar:
+            respuesta = QMessageBox.question(
+                self, "RiegoLibre", f"¿Crear el bloque de goteo a partir del objeto seleccionado "
+                f"({edicion.nombre_objeto(datos, ('dibujo', i))})?")
+            if respuesta != QMessageBox.StandardButton.Yes:
+                return False
+        try:
+            base = edicion.bloque_desde_dibujo(datos, i)
+        except ValueError as error:
+            QMessageBox.warning(self, "RiegoLibre", str(error))
+            return False
+        self.seleccionar_objeto(None)
+        indice = len(base["lotes"]) - 1
+        self.editar_lote(indice, base=base, texto=f"Bloque de goteo «{base['lotes'][indice]['nombre']}» desde el dibujo")
+        return True
 
     def editar_lote_seleccionado(self):
         if self.seleccion and self.seleccion[0] == "lote":
             self.editar_lote(self.seleccion[1])
+        elif edicion.es_contorno(self.proyecto.datos, self.seleccion):
+            self.bloque_desde_dibujo(self.seleccion[1])
 
     def editar_goteo(self):
         dialogo = self._dialogo_bloque(None)
@@ -526,7 +595,7 @@ class VentanaPrincipal(QMainWindow):
         self._llenar_subunidades()
         self.tabla_atributos.cargar(p.datos)
         self.tabla_atributos.marcar(self.seleccion)
-        self.acciones["bloque"].setEnabled(bool(self.seleccion and self.seleccion[0] == "lote"))
+        self._estado_bloque()
         self.etiqueta_src.setText(f"EPSG:{p.epsg}" if p.epsg else "SRC sin definir")
         self.acciones["red"].setEnabled(bool(p.subunidades))
         self.acciones["memoria"].setEnabled(bool(p.subunidades))

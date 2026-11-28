@@ -26,8 +26,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 
 ## Etapa 2: edición en el mapa (2026-11-26)
 - El usuario aprobó el plan sin cambios (barra vertical, imán, deshacer, bloque por lote, info, tabla, proyecto nuevo).
-  No respondió si el bloque se dibuja antes o después del cuadro: se hizo como el complemento (se dibuja el lote y al
-  cerrarlo se abre su «Bloque de goteo»). Por confirmar con un video de IRRICAD.
+  Se dibuja el lote y al cerrarlo se abre su «Bloque de goteo» (como el complemento). Confirmado y ampliado con el
+  video de IRRICAD del 2026-11-27 (ver «Bloque desde una figura del dibujo»).
 - Módulos: `edicion.py` (sin Qt: imán, objeto bajo el cursor, cambios que devuelven datos nuevos), `herramientas.py`
   (herramientas del lienzo; la ventana es su «editor»), `dialogo_bloque.py`, `dialogos.py` (nuevo, turnos, ficha,
   tabla de atributos), `fichas.py` (sin Qt: «Información del objeto» con `riegolibre/nucleo/ficha.py`).
@@ -148,4 +148,18 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   arco = [inicio, intermedio, fin]; rectángulo = 4 esquinas (editar una esquina lo vuelve polígono).
   `edicion.py` delega en él los objetos `("dibujo", i)`: selección (antes que el lote), vértices, imán, borrar,
   deshacer. Ficha de información con radio, longitud, perímetro y área. Herramientas: `herramientas_dibujo.py`.
+- Falta la prueba a mano del usuario.
+
+## Bloque desde una figura del dibujo (2026-11-27)
+- Video del usuario en IRRICAD (sin audio): rectángulo en DRAWING → seleccionarlo → botón «Tape Irrigation Block» →
+  aviso IMPT 42 «Create block / block entities from selected items. Continue?» Sí → cuadro del bloque (pestaña Block:
+  portalateral «Computer Selected», posición Start; válvula al centro; Lateral Direction «User Defined») → OK →
+  «Block Lateral: Enter First Point»: dos clics sobre el borde → bloque con laterales, portalateral y válvula.
+- Hecho: con una figura cerrada de DIBUJO seleccionada (rectángulo, polígono, circunferencia o polilínea que vuelve
+  a su inicio, `dibujos.contorno`), el botón «Lote», Ctrl+B o el clic derecho («Crear bloque de goteo con esta
+  figura…») la vuelven un lote (`edicion.bloque_desde_dibujo`: la figura deja el dibujo). Con «No» al aviso sigue la
+  herramienta Lote. Cancelar el cuadro no cambia nada; todo queda en un solo paso de deshacer.
+- Dirección «User Defined»: casilla «Indicarla en el mapa con dos clics al aceptar» del cuadro (solo para un lote);
+  `HerramientaDireccion` (fuera de la barra) da el azimut de 0 a 180° (`edicion.azimut_de`). Esc u otra herramienta:
+  se aplica el bloque con la dirección que tenía. Vale también al editar un lote existente.
 - Falta la prueba a mano del usuario.

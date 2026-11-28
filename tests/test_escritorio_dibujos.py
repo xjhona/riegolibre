@@ -123,6 +123,39 @@ class PruebasCambios(unittest.TestCase):
         p, tipo = edicion.imantar((cx + 5.3, cy + 0.2), datos, 1.0)
         self.assertEqual((p, tipo), ((cx + 5, cy), edicion.VERTICE))
 
+    def test_figura_cerrada_pasa_a_bloque_de_goteo(self):
+        # Contornos: rectángulo, polígono, circunferencia y polilínea cerrada; la línea, el arco y la polilínea
+        # abierta no encierran un área
+        datos = dibujos.agregar({}, "rectangulo", [(0, 0), (60, 40)])
+        datos = dibujos.agregar(datos, "circulo", [(200, 0), (210, 0)])
+        datos = dibujos.agregar(datos, "polilinea", [(0, 100), (30, 100), (30, 130), (0, 100.005)])
+        datos = dibujos.agregar(datos, "polilinea", [(0, 200), (30, 200), (30, 230)])
+        datos = dibujos.agregar(datos, "arco", [(300, 0), (310, 10), (320, 0)])
+        self.assertEqual([edicion.es_contorno(datos, ("dibujo", i)) for i in range(5)],
+                         [True, True, True, False, False])
+        self.assertFalse(edicion.es_contorno(datos, ("lote", 0)))
+        self.assertFalse(edicion.es_contorno(datos, None))
+        circulo = dibujos.contorno(dibujos.lista(datos)[1])
+        self.assertEqual(len(circulo), 72)  # segmentos de 5°
+        self.assertAlmostEqual(edicion.area(circulo), math.pi * 100, delta=1.0)
+        # El rectángulo deja el dibujo y queda como lote nuevo con su contorno
+        nuevo = edicion.bloque_desde_dibujo(datos, 0)
+        self.assertEqual(nuevo["lotes"], [{"nombre": "Lote 1", "contorno": [[0, 0], [60, 0], [60, 40], [0, 40]]}])
+        self.assertEqual([e["tipo"] for e in nuevo["dibujos"]], ["circulo", "polilinea", "polilinea", "arco"])
+        self.assertNotIn("lotes", datos)  # no cambia los datos de entrada
+        nuevo = edicion.bloque_desde_dibujo(nuevo, 1)  # la polilínea cerrada
+        self.assertEqual((nuevo["lotes"][1]["nombre"], len(nuevo["lotes"][1]["contorno"])), ("Lote 2", 3))
+        with self.assertRaises(ValueError):
+            edicion.bloque_desde_dibujo(nuevo, 1)  # la polilínea abierta
+
+    def test_azimut_con_dos_puntos(self):
+        # Desde el norte, en sentido horario; la recta no tiene sentido: de 0 a 180°
+        for a, b, azimut in (((0, 0), (0, 10), 0.0), ((0, 10), (0, 0), 0.0), ((0, 0), (10, 0), 90.0),
+                             ((10, 0), (0, 0), 90.0), ((0, 0), (10, 10), 45.0), ((0, 0), (10, -10), 135.0)):
+            self.assertAlmostEqual(edicion.azimut_de(a, b), azimut)
+        with self.assertRaises(ValueError):
+            edicion.azimut_de((1, 1), (1, 1))
+
     def test_proyecto_capa_ficha_y_extension(self):
         self.assertIn("DIBUJO", CAPAS)
         datos = dibujos.agregar(datos_prueba(), "circulo", [(X0 + 1000, Y0), (X0 + 1010, Y0)])
@@ -196,6 +229,111 @@ class PruebasVentanaDibujo(unittest.TestCase):
         self.assertEqual(v.seleccion, ("dibujo", 0))
         QTest.keyClick(v.lienzo, Qt.Key.Key_Delete)
         self.assertNotIn("dibujos", v.proyecto.datos)
+
+    def _rectangulo_seleccionado(self):
+        """Dibuja un rectángulo de 60 × 40 m en la capa DIBUJO y lo selecciona (como en el video de IRRICAD)."""
+        v = self.v
+        v.usar_herramienta("dibujo_rectangulo")
+        self.clic(X0, Y0)
+        self.clic(X0 + 60, Y0 + 40)
+        v.usar_herramienta("seleccion")
+        self.clic(X0 + 30, Y0)
+        self.assertEqual(v.seleccion, ("dibujo", 0))
+        self.assertTrue(v.acciones["bloque"].isEnabled())
+
+    def _con_bloque(self, al_abrir):
+        """Parchea el cuadro del bloque de goteo: `al_abrir(cuadro)` lo llena y se acepta."""
+        from PySide6.QtWidgets import QDialog
+        from riegolibre_escritorio import ventana
+
+        class Cuadro(ventana.DialogoBloque):
+            def exec(self):
+                al_abrir(self)
+                return QDialog.DialogCode.Accepted
+
+        parche = mock.patch.object(ventana, "DialogoBloque", Cuadro)
+        parche.start()
+        self.addCleanup(parche.stop)
+
+    def test_bloque_de_goteo_desde_un_rectangulo_del_dibujo(self):
+        """Flujo del video de IRRICAD (2026-11-27): rectángulo en DRAWING → seleccionarlo → «Tape Irrigation
+        Block» → «Create block entities from selected items. Continue?» Sí → cuadro del bloque (portalateral al
+        inicio, válvula al centro, dirección «User Defined») → dos clics en un borde → bloque con laterales."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from riegolibre_escritorio import herramientas, ventana
+        from tests.test_escritorio import GOTEO
+        v = self.v
+        v.aplicar(edicion.cambiar_goteo(v.proyecto.datos, GOTEO), "Goteo")
+        self._rectangulo_seleccionado()
+
+        def llenar(cuadro):
+            cuadro.combo_porta.setCurrentIndex(cuadro.combo_porta.findData("inicio"))
+            cuadro.combo_valvula.setCurrentIndex(cuadro.combo_valvula.findData("centro"))
+            cuadro.casilla_mapa.setChecked(True)
+            self.assertFalse(cuadro.caja_azimut.isEnabled())
+        self._con_bloque(llenar)
+        ventana.QMessageBox.question.return_value = ventana.QMessageBox.StandardButton.Yes
+        pasos = v.pila.count()
+        v.acciones_herramientas["lote"].trigger()  # la herramienta del bloque con la figura seleccionada
+        self.assertTrue(ventana.QMessageBox.question.called)
+        # Aún no cambia nada: espera los dos puntos de la dirección
+        self.assertEqual(v.pila.count(), pasos)
+        self.assertIsInstance(v.lienzo.herramienta, herramientas.HerramientaDireccion)
+        self.clic(X0 + 60, Y0 + 5)
+        self.clic(X0 + 60, Y0 + 35)  # a lo largo del borde derecho: laterales norte-sur
+        self.assertEqual(v.lienzo.herramienta.nombre, "seleccion")
+        datos = v.proyecto.datos
+        self.assertNotIn("dibujos", datos)
+        self.assertEqual(len(datos["lotes"]), 1)
+        lote = datos["lotes"][0]
+        # Solo lo que difiere del proyecto queda en el lote (la válvula al centro ya es del proyecto)
+        self.assertEqual({k: lote[k] for k in ("nombre", "portalateral", "azimut_laterales_deg")},
+                         {"nombre": "Lote 1", "portalateral": "inicio", "azimut_laterales_deg": 0.0})
+        self.assertAlmostEqual(edicion.area(edicion.anillos_lote(lote)[0]), 2400, delta=1)
+        s = v.proyecto.subunidades[0]
+        self.assertEqual((s.config["azimut_laterales_deg"], s.config["portalateral"], s.config["valvula"]),
+                         (0.0, "inicio", "centro"))
+        self.assertGreater(s.resumen()["portalateral_m"], 0)
+        # Todo en un solo paso de deshacer: vuelve el rectángulo y no hay lote
+        self.assertEqual(v.pila.count(), pasos + 1)
+        v.deshacer()
+        self.assertEqual(dibujos.lista(v.proyecto.datos)[0]["tipo"], "rectangulo")
+        self.assertFalse(v.proyecto.datos.get("lotes"))
+
+        # Esc en lugar de los dos clics: el bloque se crea igual, con la dirección que tenía
+        v.seleccionar_objeto(("dibujo", 0))
+        v.editar_lote_seleccionado()  # Ctrl+B
+        QTest.keyClick(v.lienzo, Qt.Key.Key_Escape)
+        lote = v.proyecto.datos["lotes"][0]
+        self.assertNotIn("azimut_laterales_deg", lote)
+        self.assertEqual(v.lienzo.herramienta.nombre, "seleccion")
+
+    def test_bloque_desde_el_dibujo_con_no_o_cancelar(self):
+        from PySide6.QtWidgets import QDialog
+        from riegolibre_escritorio import menu_mapa, ventana
+        v = self.v
+        self._rectangulo_seleccionado()
+        # «No» al aviso: sigue la herramienta Lote para dibujar uno nuevo
+        ventana.QMessageBox.question.return_value = ventana.QMessageBox.StandardButton.No
+        v.acciones_herramientas["lote"].trigger()
+        self.assertEqual(v.lienzo.herramienta.nombre, "lote")
+        self.assertFalse(v.proyecto.datos.get("lotes"))
+        # Cancelar el cuadro del bloque: el rectángulo sigue en el dibujo
+        v.seleccionar_objeto(("dibujo", 0))
+        with mock.patch.object(ventana.DialogoBloque, "exec", return_value=QDialog.DialogCode.Rejected):
+            menu = menu_mapa.armar_menu(v, X0 + 30, Y0)
+            modificar = next(a.menu() for a in menu.actions() if a.text() == "Modificar")
+            accion = next(a for a in modificar.actions() if "bloque de goteo" in a.text())
+            accion.trigger()
+        self.assertEqual(len(dibujos.lista(v.proyecto.datos)), 1)
+        self.assertFalse(v.proyecto.datos.get("lotes"))
+        # Una línea no es una figura cerrada: no se ofrece
+        v.usar_herramienta("dibujo_linea")
+        self.clic(X0, Y0 + 100)
+        self.clic(X0 + 50, Y0 + 100)
+        v.seleccionar_objeto(("dibujo", 1))
+        self.assertFalse(v.acciones["bloque"].isEnabled())
 
 
 if __name__ == "__main__":

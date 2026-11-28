@@ -7,7 +7,9 @@
   nodo arrastra todos sus tramos); doble clic en un borde agrega un vértice (en un tramo: lo parte con un nodo);
   Ctrl + clic en un vértice lo quita (un nodo une sus dos tramos); Supr borra el objeto; doble clic dentro de un
   lote abre su bloque de goteo. Arrastrar en un lugar vacío desplaza el mapa.
-- Lote: polígono con clics; doble clic o Intro termina; Esc cancela; Retroceso quita el último.
+- Lote: polígono con clics; doble clic o Intro termina; Esc cancela; Retroceso quita el último. Si al elegirla hay
+  una figura cerrada del dibujo seleccionada, la ventana ofrece volverla bloque de goteo (como IRRICAD).
+- Dirección (no está en la barra): dos clics dan la dirección de los laterales al aceptar un bloque de goteo.
 - Fuente de agua: un clic; reemplaza la anterior («Water Supply»).
 - Tubería matriz: con clics, igual que el lote («Mainline Pipe»); queda un tramo entre cada par de clics.
 - Clic derecho (cualquier herramienta): el menú del mapa, que arma la ventana (como el de IRRICAD); mientras se
@@ -330,6 +332,70 @@ class HerramientaFuente(Herramienta):
         p = self.imantar(evento, x, y)
         self._quitar_marca()
         self._aplicar(edicion.fijar_fuente, p, texto="Ubicar la fuente de agua")
+        return True
+
+
+class HerramientaDireccion(Herramienta):
+    """Dirección de los laterales de un bloque con dos clics («Block Lateral: Enter First Point» de IRRICAD, con
+    «Lateral Direction: User Defined»). No está en la barra: la ventana la activa al aceptar el bloque de goteo y
+    `al_terminar(azimut)` recibe el azimut en grados, o None si se canceló (Esc u otra herramienta)."""
+
+    nombre = "direccion"
+
+    def __init__(self, lienzo, editor, al_terminar):
+        super().__init__(lienzo, editor)
+        self.al_terminar = al_terminar
+        self.inicio: Optional[tuple] = None
+        self._pendiente = True
+
+    def ayuda(self):
+        if self.inicio is None:
+            return ("Dirección de los laterales: indique el primer punto (por ejemplo, sobre un borde del lote). "
+                    "Esc la deja como estaba.")
+        return "Dirección de los laterales: indique el segundo punto."
+
+    def _terminar(self, azimut):
+        if self._pendiente:
+            self._pendiente = False
+            self._limpiar()
+            self._quitar_marca()
+            self.al_terminar(azimut)
+
+    def cancelar(self):
+        super().cancelar()
+        self.inicio = None
+        self._terminar(None)
+
+    def tecla(self, evento):
+        if evento.key() == Qt.Key.Key_Escape:
+            self.cancelar()
+            return True
+        return False
+
+    def mover(self, evento, x, y):
+        p = self.imantar(evento, x, y)
+        if self.inicio is not None:
+            self._limpiar()
+            self._trazo([self.inicio, p], ancho=2.0, estilo=Qt.PenStyle.DashLine)
+            self._vertices([self.inicio])
+        return False
+
+    def presionar(self, evento, x, y):
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return False
+        p = self.imantar(evento, x, y)
+        if self.inicio is None:
+            self.inicio = p
+            self._vertices([p])
+            self.editor.mensaje(self.ayuda())
+            return True
+        try:
+            azimut = edicion.azimut_de(self.inicio, p)
+        except ValueError as error:
+            self.editor.mensaje(str(error))
+            return True
+        self.inicio = None
+        self._terminar(azimut)
         return True
 
 

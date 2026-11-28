@@ -89,6 +89,9 @@ def _llenar_modificar(menu: QMenu, ventana, datos, objeto, p, tolerancia):
                        lambda: ventana.aplicar_cambio(edicion.borrar, objeto, texto="Quitar nodo"))
     if tipo == "lote":
         menu.addAction("Bloque de goteo del lote…", lambda: ventana.editar_lote(objeto[1]))
+    if edicion.es_contorno(datos, objeto):  # figura cerrada del dibujo
+        menu.addAction("Crear bloque de goteo con esta figura…",
+                       lambda: ventana.bloque_desde_dibujo(objeto[1], preguntar=False))
     if tipo != "nodo":
         accion = menu.addAction(f"Borrar el {nombre}" if tipo != "fuente" else "Borrar la fuente de agua",
                                 lambda: ventana.aplicar_cambio(edicion.borrar, objeto, texto="Borrar " + nombre))

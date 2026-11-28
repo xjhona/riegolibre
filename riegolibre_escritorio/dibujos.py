@@ -82,6 +82,20 @@ def geometria(entidad: dict) -> List[Punto]:
     return puntos
 
 
+def contorno(entidad: dict) -> Optional[List[Punto]]:
+    """El polígono que encierra la figura (para volverla un bloque de goteo), sin repetir el primer vértice; None
+    si es abierta. Valen el polígono, el rectángulo, la circunferencia (sus segmentos de 5°) y la polilínea que
+    vuelve a su primer punto (a menos de 1 cm)."""
+    tipo, puntos = entidad.get("tipo"), _puntos(entidad.get("puntos") or [])
+    if tipo in CERRADOS:
+        return puntos if len(puntos) >= 3 else None
+    if tipo == "circulo":
+        return geometria(entidad)[:-1]
+    if tipo == "polilinea" and len(puntos) >= 4 and math.dist(puntos[0], puntos[-1]) <= 0.01:
+        return puntos[:-1]
+    return None
+
+
 def esquinas_rectangulo(a: Punto, b: Punto) -> List[Punto]:
     return [(a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1])]
 

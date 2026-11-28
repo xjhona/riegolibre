@@ -170,6 +170,13 @@ class DialogoBloque(QDialog):
         direccion = QGroupBox("Dirección de los laterales")
         f = QFormLayout(direccion)
         f.addRow("Azimut (desde el norte, horario):", fila_azimut)
+        # «User Defined» de IRRICAD: al aceptar se marcan dos puntos en el mapa (solo para un lote)
+        self.casilla_mapa = QCheckBox("Indicarla en el mapa con dos clics al aceptar")
+        self.casilla_mapa.setToolTip("Al pulsar Aceptar, haga dos clics en el mapa a lo largo de la dirección de "
+                                     "los laterales (por ejemplo, sobre un borde del lote). Esc la deja como está.")
+        self.casilla_mapa.toggled.connect(self._direccion_en_mapa)
+        self.casilla_mapa.setVisible(self.lote is not None)
+        f.addRow(self.casilla_mapa)
 
         pagina = QWidget()
         capa = QVBoxLayout(pagina)
@@ -178,6 +185,15 @@ class DialogoBloque(QDialog):
         capa.addStretch(1)
         self._tipo_lateral()
         return pagina
+
+    def _direccion_en_mapa(self, marcada: bool):
+        self.casilla_azimut.setEnabled(not marcada)
+        self.caja_azimut.setEnabled(not marcada and not self.casilla_azimut.isChecked())
+
+    @property
+    def direccion_en_mapa(self) -> bool:
+        """True: la ventana principal pide los dos puntos de la dirección de los laterales tras aceptar."""
+        return self.lote is not None and self.casilla_mapa.isChecked()
 
     def _tipo_lateral(self):
         emisor = self.radio_emisor.isChecked()
@@ -331,7 +347,9 @@ class DialogoBloque(QDialog):
             "separacion_en_hilera_m": self.caja_en_hilera.value(),
             "cabecera_m": self.caja_cabecera.value(),
             "costados_m": opcional(self.casilla_costados, self.caja_costados),
-            "azimut_laterales_deg": opcional(self.casilla_azimut, self.caja_azimut),
+            # con la dirección en el mapa queda la de antes hasta que se marquen los dos puntos
+            "azimut_laterales_deg": (self.valores["azimut_laterales_deg"] if self.direccion_en_mapa
+                                     else opcional(self.casilla_azimut, self.caja_azimut)),
             "portalateral": self.combo_porta.currentData(),
             "distancia_portalateral_m": self.caja_distancia.value(),
             "valvula": self.combo_valvula.currentData(),

@@ -328,6 +328,35 @@ def agregar_lote(datos: dict, contorno: Sequence[Punto], nombre: Optional[str] =
     return nuevo
 
 
+def es_contorno(datos: dict, objeto: Optional[Objeto]) -> bool:
+    """True si el objeto es una figura cerrada de la capa DIBUJO (se puede volver un bloque de goteo)."""
+    if not objeto or objeto[0] != "dibujo":
+        return False
+    entidades = dibujos.lista(datos)
+    return 0 <= objeto[1] < len(entidades) and dibujos.contorno(entidades[objeto[1]]) is not None
+
+
+def bloque_desde_dibujo(datos: dict, i: int, nombre: Optional[str] = None) -> dict:
+    """La figura cerrada i de la capa DIBUJO pasa a ser un lote nuevo (el último de la lista), como «Create block
+    entities from selected items» del «Tape Irrigation Block» de IRRICAD: la figura deja el dibujo."""
+    entidades = dibujos.lista(datos)
+    if not 0 <= i < len(entidades):
+        raise ValueError("No hay ese objeto en el dibujo.")
+    puntos = dibujos.contorno(entidades[i])
+    if puntos is None:
+        raise ValueError(f"La {dibujos.TIPOS[entidades[i]['tipo']]} no es una figura cerrada: no puede ser un "
+                         "bloque de goteo.")
+    return agregar_lote(dibujos.borrar(datos, i), puntos, nombre)
+
+
+def azimut_de(a: Punto, b: Punto) -> float:
+    """Azimut (desde el norte, horario, de 0 a 180°) de la recta que pasa por a y b: la dirección de los laterales
+    indicada con dos clics («User Defined» de IRRICAD)."""
+    if math.dist(a, b) <= 1e-9:
+        raise ValueError("Los dos puntos de la dirección no pueden coincidir.")
+    return round(math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 180.0, 2) % 180.0
+
+
 def agregar_lotes(datos: dict, lotes: Sequence[dict]) -> dict:
     """Varios lotes de golpe (importados de un DXF): {"nombre" o None, "contorno", "huecos"?}.
 
