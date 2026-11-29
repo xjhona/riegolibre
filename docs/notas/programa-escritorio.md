@@ -15,8 +15,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 - Tema: el de `riegolibre/gui/tema.py` (solo `PALETAS` y `hoja_de_estilo`, que no importan QGIS); textos propios de Qt
   en español con `qtbase_es.qm` (`estilo.traducir_qt`).
 - Pendiente por etapas: 2) edición (dibujar lotes, fuente, matriz con imán, deshacer, bloque por lote, info, tabla);
-  3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (subunidad, turnos,
-  materiales, memoria, base de datos); 5) planos PDF y exportar DXF/GeoJSON; 6) PyInstaller + instalador e iconos.
+  3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (hecho el 2026-11-29, ver abajo; falta el
+  catálogo dentro del proyecto); 5) planos PDF y exportar DXF/GeoJSON; 6) PyInstaller + instalador e iconos.
 
 ## Decisiones del usuario
 - **Barra de capas como la «Layer Bar» de IRRICAD**, no como el panel de QGIS (2026-11-26, con capturas de IRRICAD):
@@ -187,3 +187,27 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 - Fila 2 (`barra_propiedades.py`): capa, color, grosor y tipo de línea; no guarda nada: maneja los controles de
   `BarraCapas` (señal nueva `capa_elegida`), y después las figuras del dibujo libre.
 - Los textos de las herramientas ya no llevan glifos (↖, ▱…): la barra vertical muestra icono y texto.
+
+## Ventanas del complemento: informes y base de datos (2026-11-29)
+- Pedido del usuario: seguir con la etapa 4. Reescritas en PySide6 (el complemento usa `qgis.PyQt`, QgsSettings y
+  las capas del mapa; no se pueden importar). Menú nuevo «Informes» (entre «Red y bomba» y «Configuración»):
+  «Resultados de la subunidad…» (Ctrl+U; también doble clic en la tabla de subunidades), «Lista de materiales y
+  costos…» (Ctrl+L) y «Memoria de cálculo…» (Ctrl+M; reemplaza «Exportar memoria (HTML)» del menú Proyecto).
+  «Configuración → Base de datos de materiales…». Iconos nuevos `materiales` y `base_datos`.
+- `informes.py` (sin Qt) hace lo de `integracion/materiales_mapa.py` y `memoria_mapa.py` con las subunidades y la red
+  de `ProyectoRiego`: mismas partidas (laterales, emisores, portalaterales con sus prolongaciones, red, conector y
+  cierre por lateral, válvula por subunidad, bomba) y los resúmenes de `nucleo.memoria`.
+- Lo elegido se guarda en los datos del proyecto (va en el `.riegolibre`, no cambia la clave de cálculo de los lotes
+  y marca el proyecto como modificado; no entra en deshacer): `datos["materiales"]["articulos"]` y
+  `datos["memoria"]` (título, proyecto, cliente, ubicación, proyectista, observaciones). La lista de precios CSV, la
+  moneda, el desperdicio y el proyectista son ajustes del usuario (`materiales/…`, `memoria/proyectista`).
+- Resultados de la subunidad: pestañas Resumen (con gráfico), Diámetros del portalateral y Laterales, como el panel
+  del complemento; solo muestra. El botón «Bloque de goteo del lote…» abre el bloque para cambiar parámetros (no se
+  hizo el doble clic en un diámetro que recalcula con esa tubería).
+- Memoria: el plano general es la escena del mapa con las capas visibles (`lienzo.imagen_plano`, fondo blanco,
+  escala y norte, densidad 2 para que los trazos de grosor fijo no salgan finos). Exporta PDF, ODT y HTML.
+- Base de datos: la ventana del complemento con «Agregar/Editar/Duplicar/Eliminar» y buscar; el diseño se recalcula
+  una sola vez al cerrarla si hubo cambios. Al cambiar la base se cierran las ventanas de informes.
+- matplotlib pasa a `requisitos_escritorio.txt` (sin él la ventana y la memoria salen sin gráficos y lo avisan).
+- Pruebas: `tests/test_escritorio_informes.py`. Falta la prueba a mano del usuario.
+

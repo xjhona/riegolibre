@@ -23,14 +23,18 @@ from .barra_capas import BarraCapas
 from .barra_propiedades import BarraPropiedades
 from .capas import aplicar_grosores
 from .menu_mapa import armar_menu
+from .dialogo_base_datos import DialogoBaseDatos
 from .dialogo_bloque import DialogoBloque
 from .dialogo_configuracion import DialogoConfiguracion, grosores_predeterminados
 from .dialogos import DialogoFicha, DialogoNuevo, DialogoTurnos, TablaAtributos
+from .dialogo_materiales import DialogoMateriales
+from .dialogo_memoria import DialogoMemoria
 from .dialogo_red import DialogoRed
 from .dialogo_satelital import DialogoSatelital
+from .dialogo_subunidad import DialogoSubunidad
 from .dialogo_terreno import DialogoCurvas, DialogoDibujo
 from .estilo import ROJO, TEMAS, VERDE, aplicar_tema, paleta, tema_actual
-from .lienzo import Lienzo, dibujar_proyecto
+from .lienzo import Lienzo, dibujar_proyecto, imagen_plano
 from .modelo import ProyectoRiego
 
 FILTRO_PROYECTO = f"Proyecto de RiegoLibre (*{archivo.EXTENSION})"
@@ -45,6 +49,7 @@ ICONOS_ACCIONES = {
     "borrar": "borrar", "importar_mcp": "importar", "memoria": "memoria", "bloque": "bloque", "goteo": "bloque",
     "turnos": "turnos", "red": "red", "curvas": "curvas", "dibujo": "dxf", "satelital": "satelital",
     "ver_todo": "ver_todo", "acercar": "acercar", "alejar": "alejar", "configuracion": "configuracion",
+    "materiales": "materiales", "base_datos": "base_datos",
 }
 
 
@@ -123,6 +128,9 @@ class VentanaPrincipal(QMainWindow):
         self._indice_iman = (None, None)  # (archivo, IndiceIman) de las líneas de referencia del DXF
         self.dialogo_red: Optional[DialogoRed] = None
         self.dialogo_ficha: Optional[DialogoFicha] = None
+        self.dialogo_subunidad: Optional[DialogoSubunidad] = None
+        self.dialogo_materiales: Optional[DialogoMateriales] = None
+        self.dialogo_memoria: Optional[DialogoMemoria] = None
         self.pila = QUndoStack(self)
         self._ocupado = False
         self.resize(1280, 820)
@@ -197,7 +205,14 @@ class VentanaPrincipal(QMainWindow):
             "guardar_como": self._accion("Guardar &como…", self.guardar_como, "Ctrl+Shift+S"),
             "importar_mcp": self._accion("&Importar diseño del MCP…", self.importar_mcp, "Ctrl+I",
                                          "Abre el …_datos.json que escribe exportar_proyecto del servidor MCP"),
-            "memoria": self._accion("Exportar &memoria de cálculo (HTML)…", self.exportar_memoria),
+            "memoria": self._accion("&Memoria de cálculo…", self.abrir_memoria, "Ctrl+M",
+                                    "Vista previa de la memoria y exportación a PDF, Word/LibreOffice (ODT) o HTML"),
+            "subunidad": self._accion("Resultados de la &subunidad…", self.abrir_subunidad, "Ctrl+U",
+                                      "Presiones, caudales, diámetros evaluados y laterales de una subunidad"),
+            "materiales": self._accion("&Lista de materiales y costos…", self.abrir_materiales, "Ctrl+L",
+                                       "Metrado del diseño con precios de una lista CSV o de la base de datos"),
+            "base_datos": self._accion("&Base de datos de materiales…", self.abrir_base_datos, None,
+                                       "Ver, buscar y editar tuberías, laterales con gotero, válvulas y equipos"),
             "salir": self._accion("&Salir", self.close, QKeySequence.StandardKey.Quit),
             "ver_todo": self._accion("&Toda la extensión", self.lienzo.ver_todo, "Ctrl+Shift+F"),
             "acercar": self._accion("A&cercar", self.lienzo.acercar, QKeySequence.StandardKey.ZoomIn),
@@ -237,7 +252,7 @@ class VentanaPrincipal(QMainWindow):
         a["borrar"].setShortcutContext(Qt.ShortcutContext.WidgetShortcut)  # Supr lo atiende el mapa
         self.pila.indexChanged.connect(lambda _=None: self._estado_deshacer())
         menu = self.menuBar().addMenu("&Proyecto")
-        for clave in ("nuevo", "abrir", "guardar", "guardar_como", None, "importar_mcp", "memoria", None, "salir"):
+        for clave in ("nuevo", "abrir", "guardar", "guardar_como", None, "importar_mcp", None, "salir"):
             menu.addSeparator() if clave is None else menu.addAction(a[clave])
         menu = self.menuBar().addMenu("&Editar")
         for clave in ("deshacer", "rehacer", None, "borrar", None, "bloque", "goteo", "turnos"):
@@ -264,8 +279,12 @@ class VentanaPrincipal(QMainWindow):
             grupo.addAction(accion)
         menu = self.menuBar().addMenu("&Red y bomba")
         menu.addAction(a["red"])
+        menu = self.menuBar().addMenu("&Informes")
+        for clave in ("subunidad", "materiales", "memoria"):
+            menu.addAction(a[clave])
         menu = self.menuBar().addMenu("&Configuración")
         menu.addAction(a["configuracion"])
+        menu.addAction(a["base_datos"])
         menu = self.menuBar().addMenu("A&yuda")
         menu.addAction(a["acerca"])
 
@@ -281,7 +300,7 @@ class VentanaPrincipal(QMainWindow):
         barra.setIconSize(QSize(24, 24))
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         for accion in (a["nuevo"], a["abrir"], a["guardar"], None, a["deshacer"], a["rehacer"], a["borrar"], None,
-                       a["importar_mcp"], a["memoria"], None, h["lote"], a["bloque"], h["fuente"], h["matriz"], None,
+                       a["importar_mcp"], a["materiales"], a["memoria"], None, h["lote"], a["bloque"], h["fuente"], h["matriz"], None,
                        a["turnos"], a["red"], None, a["curvas"], a["dibujo"], a["satelital"], None, h["seleccion"],
                        h["info"], a["ver_todo"], a["acercar"], a["alejar"], None, a["configuracion"]):
             barra.addSeparator() if accion is None else barra.addAction(accion)
@@ -317,6 +336,8 @@ class VentanaPrincipal(QMainWindow):
     def cambiar_tema(self, nombre: str):
         aplicar_tema(QApplication.instance(), nombre)
         self._poner_iconos()
+        if self.dialogo_subunidad is not None:  # el gráfico de matplotlib no sigue a la hoja de estilo
+            self.dialogo_subunidad.actualizar()
 
     def _crear_herramientas(self):
         """Barra vertical de dibujo a la izquierda, como en IRRICAD; una herramienta activa a la vez."""
@@ -657,7 +678,9 @@ class VentanaPrincipal(QMainWindow):
         self._estado_bloque()
         self.etiqueta_src.setText(f"EPSG:{p.epsg}" if p.epsg else "SRC sin definir")
         self.acciones["red"].setEnabled(bool(p.subunidades))
-        self.acciones["memoria"].setEnabled(bool(p.subunidades))
+        for clave in ("memoria", "subunidad", "materiales"):
+            self.acciones[clave].setEnabled(bool(p.subunidades))
+        self._refrescar_informes()
         self._mostrar_escala()
         if p.errores:
             self.statusBar().showMessage("Lotes con errores: " + " | ".join(p.errores), 15000)
@@ -689,6 +712,7 @@ class VentanaPrincipal(QMainWindow):
 
     def _ir_a_subunidad(self, item):
         s = self.proyecto.subunidades[item.row()]
+        self.abrir_subunidad(s.nombre)
         xs = [p[0] for a in s.anillos for p in a]
         ys = [p[1] for a in s.anillos for p in a]
         a, b = self.lienzo.a_escena(min(xs), max(ys)), self.lienzo.a_escena(max(xs), min(ys))
@@ -726,6 +750,7 @@ class VentanaPrincipal(QMainWindow):
             self.dialogo_red = None
         if self.dialogo_ficha is not None:
             self.dialogo_ficha.close()
+        self._cerrar_informes()
         self.proyecto.cerrar()
         self.proyecto = proyecto
         self.pila.clear()
@@ -1045,14 +1070,78 @@ class VentanaPrincipal(QMainWindow):
         del datos["imagen"]
         self.aplicar(datos, "Quitar la imagen de fondo")
 
-    def exportar_memoria(self):
-        sugerido = os.path.join(self._carpeta(), self.proyecto.nombre + "_memoria.html")
-        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar memoria de cálculo", sugerido, "Página web (*.html)")
-        if not ruta:
+    # ------------------------------------------------------------ informes
+
+    def _mostrar(self, dialogo):
+        dialogo.show()
+        dialogo.raise_()
+        dialogo.activateWindow()
+
+    def abrir_subunidad(self, nombre: Optional[str] = None):
+        """«Resultados de la subunidad»: la de `nombre`, la del lote seleccionado o la que estaba."""
+        if nombre is None:
+            objeto = self.herramientas["seleccion"].seleccion
+            if objeto and objeto[0] == "lote":
+                lote = self.proyecto.datos["lotes"][objeto[1]].get("nombre")
+                nombre = next((s.nombre for s in self.proyecto.subunidades if s.lote == lote), None)
+        if self.dialogo_subunidad is None:
+            self.dialogo_subunidad = DialogoSubunidad(self.proyecto, self)
+            self.dialogo_subunidad.boton_bloque.clicked.connect(self._bloque_de_subunidad)
+        if nombre:
+            self.dialogo_subunidad.mostrar_subunidad(nombre)
+        self._mostrar(self.dialogo_subunidad)
+
+    def _bloque_de_subunidad(self):
+        s = self.dialogo_subunidad.subunidad if self.dialogo_subunidad else None
+        if s is None:
             return
-        with open(ruta, "w", encoding="utf-8") as salida:
-            salida.write(self.proyecto.memoria_html())
-        self.statusBar().showMessage(f"Memoria de cálculo en {ruta}", 8000)
+        indice = next((i for i, l in enumerate(self.proyecto.datos.get("lotes", [])) if l.get("nombre") == s.lote),
+                      None)
+        if indice is not None:
+            self.editar_lote(indice)
+
+    def abrir_materiales(self):
+        if self.dialogo_materiales is None:
+            self.dialogo_materiales = DialogoMateriales(self.proyecto, self)
+            self.dialogo_materiales.modificado.connect(self._marcar)
+        else:
+            self.dialogo_materiales.actualizar_metrado(self.proyecto)
+        self._mostrar(self.dialogo_materiales)
+
+    def abrir_memoria(self):
+        if self.dialogo_memoria is None:
+            self.dialogo_memoria = DialogoMemoria(self.proyecto, self.plano_general, self)
+            self.dialogo_memoria.modificado.connect(self._marcar)
+        elif self.dialogo_memoria.isVisible():
+            self.dialogo_memoria.actualizar()
+        self._mostrar(self.dialogo_memoria)
+
+    def plano_general(self):
+        """PNG del mapa (capas visibles) encuadrado en el proyecto, para la memoria de cálculo."""
+        return imagen_plano(self.lienzo, self.proyecto.extension())
+
+    def abrir_base_datos(self):
+        dialogo = DialogoBaseDatos(self)
+        cambios = []
+        dialogo.base_cambiada.connect(lambda: cambios.append(True))
+        dialogo.exec()
+        if cambios:  # una sola vez al cerrar: recalcular tras cada registro editado sería lento
+            self.base_cambiada()
+
+    def _refrescar_informes(self):
+        """Tras recalcular, las ventanas de informes abiertas muestran los resultados nuevos."""
+        if self.dialogo_subunidad is not None and self.dialogo_subunidad.isVisible():
+            self.dialogo_subunidad.actualizar(self.proyecto)
+        if self.dialogo_materiales is not None and self.dialogo_materiales.isVisible():
+            self.dialogo_materiales.actualizar_metrado(self.proyecto)
+
+    def _cerrar_informes(self):
+        for nombre in ("dialogo_subunidad", "dialogo_materiales", "dialogo_memoria"):
+            dialogo = getattr(self, nombre)
+            if dialogo is not None:
+                dialogo.close()
+                dialogo.deleteLater()
+                setattr(self, nombre, None)
 
     def _carpeta(self):
         from .estilo import ajustes
@@ -1092,6 +1181,7 @@ class VentanaPrincipal(QMainWindow):
         if self.dialogo_red is not None:  # sus listas de tuberías son de la base anterior
             self.dialogo_red.close()
             self.dialogo_red = None
+        self._cerrar_informes()  # la lista de materiales guarda las tuberías del catálogo anterior
         if not self.proyecto.datos.get("lotes"):
             self._actualizar(conservar_vista=True)
             return

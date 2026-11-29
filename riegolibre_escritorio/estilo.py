@@ -59,6 +59,46 @@ def paleta(nombre=None) -> dict:
     return PALETAS[nombre or tema_actual()]
 
 
+def pintar_figura(figura, nombre=None):
+    """Fondo, ejes y texto de una figura de matplotlib con la paleta del tema (las series conservan su color).
+
+    Igual que `riegolibre.gui.tema.pintar_figura`, que no se puede importar aquí (lee el tema con QGIS)."""
+    p = paleta(nombre)
+    figura.set_facecolor(p["fondo"])
+    for ejes in figura.axes:
+        ejes.set_facecolor(p["fondo"])
+        ejes.tick_params(which="both", colors=p["texto"])
+        for rotulo in (ejes.xaxis.label, ejes.yaxis.label, ejes.title):
+            rotulo.set_color(p["texto"])
+        for espina in ejes.spines.values():
+            espina.set_color(p["suave"])
+        for linea in ejes.get_xgridlines() + ejes.get_ygridlines():
+            linea.set_color(p["borde"])
+        leyenda = ejes.get_legend()
+        if leyenda is not None:
+            leyenda.get_frame().set_facecolor(p["superficie"])
+            leyenda.get_frame().set_edgecolor(p["borde"])
+            for texto in leyenda.get_texts():
+                texto.set_color(p["texto"])
+
+
+def lienzo_grafico(ancho_pulg=6.0, alto_pulg=3.2):
+    """(Figure, lienzo de Qt) de matplotlib, o (None, None) si matplotlib no está instalado."""
+    try:
+        from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+        from matplotlib.figure import Figure
+    except ImportError:
+        return None, None
+    figura = Figure(figsize=(ancho_pulg, alto_pulg), layout="constrained")
+    return figura, FigureCanvasQTAgg(figura)
+
+
+def html_tabla(filas) -> str:
+    """Tabla de dos columnas (dato, valor) en HTML; los valores pueden traer marcas HTML."""
+    return ("<table cellspacing='0' cellpadding='3'>" +
+            "".join(f"<tr><td>{html.escape(k)}</td><td>{v}</td></tr>" for k, v in filas) + "</table>")
+
+
 def html_estado(cumple: bool) -> str:
     if cumple:
         return f"<span style='color:{VERDE}'><b>✔ Cumple</b></span>"

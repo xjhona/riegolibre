@@ -5,3 +5,5 @@ PySide6-Essentials>=6.10
 ezdxf>=1.3
 numpy>=1.26
 scipy>=1.11
+# Gráficos de presiones (resultados de la subunidad y memoria de cálculo); sin él no se dibujan
+matplotlib>=3.8

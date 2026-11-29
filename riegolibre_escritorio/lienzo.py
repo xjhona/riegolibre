@@ -641,3 +641,89 @@ def dibujar_proyecto(lienzo: Lienzo, proyecto, conservar_vista=False) -> Dict[st
     if lienzo.herramienta is not None:
         lienzo.herramienta.redibujar()
     return capas
+
+
+# ------------------------------------------------------------ plano general para la memoria de cálculo
+
+def _longitud_redonda(maximo: float) -> float:
+    """La mayor longitud 1, 2 o 5 × 10^n que no supera el máximo."""
+    potencia = 10 ** math.floor(math.log10(maximo))
+    return max(p * potencia for p in (1, 2, 5) if p * potencia <= maximo)
+
+
+def _escala_y_norte(pintor: QPainter, ancho: int, alto: int, metros_por_pixel: float):
+    """Barra de escala abajo a la izquierda y flecha del norte arriba a la derecha (como el plano del complemento)."""
+    unidad = max(ancho / 900, 0.8)
+    fuente = QFont("Arial")
+    fuente.setPixelSize(int(14 * unidad))
+    pintor.setFont(fuente)
+    longitud_m = _longitud_redonda(ancho * 0.25 * metros_por_pixel)
+    largo = longitud_m / metros_por_pixel
+    x0, y0, grueso = 16 * unidad, alto - 26 * unidad, 7 * unidad
+    pintor.fillRect(QRectF(x0 - 8 * unidad, y0 - 24 * unidad, largo + 70 * unidad, 42 * unidad),
+                    QColor(255, 255, 255, 215))
+    pintor.setPen(QPen(QColor("black"), max(unidad, 1.0)))
+    for i in range(2):
+        rectangulo = QRectF(x0 + i * largo / 2, y0, largo / 2, grueso)
+        pintor.fillRect(rectangulo, QColor("black") if i == 0 else QColor("white"))
+        pintor.drawRect(rectangulo)
+    texto = f"{longitud_m:g} m" if longitud_m < 1000 else f"{longitud_m / 1000:g} km"
+    pintor.drawText(QPointF(x0, y0 - 6 * unidad), "0")
+    pintor.drawText(QPointF(x0 + largo - 6 * unidad, y0 - 6 * unidad), texto)
+    cx, cy, h = ancho - 34 * unidad, 22 * unidad, 34 * unidad
+    pintor.setBrush(QColor("black"))
+    pintor.drawPolygon(QPolygonF([QPointF(cx, cy), QPointF(cx - 10 * unidad, cy + h),
+                                  QPointF(cx, cy + h * 0.75), QPointF(cx + 10 * unidad, cy + h)]))
+    fuente.setBold(True)
+    pintor.setFont(fuente)
+    pintor.drawText(QRectF(cx - 15 * unidad, cy + h, 30 * unidad, 20 * unidad), Qt.AlignmentFlag.AlignCenter, "N")
+
+
+DENSIDAD_PLANO = 2
+
+
+def imagen_plano(lienzo: Lienzo, extension, ancho_px: int = 1800):
+    """PNG (bytes) del mapa con las capas visibles, encuadrado en `extension` (xmin, ymin, xmax, ymax), sobre
+    fondo blanco y con escala y norte; None si no hay extensión."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QImage
+
+    if not extension:
+        return None
+    xmin, ymin, xmax, ymax = extension
+    margen = max(xmax - xmin, ymax - ymin, 1.0) * 0.04
+    xmin, ymin, xmax, ymax = xmin - margen, ymin - margen, xmax + margen, ymax + margen
+    ancho_m, alto_m = xmax - xmin, ymax - ymin
+    proporcion = min(max(alto_m / ancho_m, 0.45), 1.1)
+    alto_px = int(ancho_px * proporcion)
+    # Encuadre con la proporción de la imagen (se agranda el lado que falta, centrado)
+    if alto_m / ancho_m < proporcion:
+        extra = ancho_m * proporcion - alto_m
+        ymin, ymax = ymin - extra / 2, ymax + extra / 2
+    else:
+        extra = alto_m / proporcion - ancho_m
+        xmin, xmax = xmin - extra / 2, xmax + extra / 2
+    origen = QRectF(lienzo.a_escena(xmin, ymax), lienzo.a_escena(xmax, ymin))
+    # Los trazos y rótulos del mapa tienen grosor fijo en píxeles: se dibuja a la mitad del tamaño con densidad 2
+    # para que en la hoja se vean como en pantalla.
+    imagen = QImage(ancho_px, alto_px, QImage.Format.Format_ARGB32)
+    imagen.setDevicePixelRatio(DENSIDAD_PLANO)
+    imagen.fill(QColor("white"))
+    ancho_px, alto_px = ancho_px / DENSIDAD_PLANO, alto_px / DENSIDAD_PLANO
+    pintor = QPainter(imagen)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    seleccion = lienzo.scene().selectedItems()
+    for elemento in seleccion:
+        elemento.setSelected(False)
+    lienzo.scene().render(pintor, QRectF(0, 0, ancho_px, alto_px), origen, Qt.AspectRatioMode.IgnoreAspectRatio)
+    for elemento in seleccion:
+        elemento.setSelected(True)
+    _escala_y_norte(pintor, ancho_px, alto_px, (xmax - xmin) / ancho_px)
+    pintor.end()
+    datos = QByteArray()
+    buffer = QBuffer(datos)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    imagen.save(buffer, "PNG")
+    buffer.close()
+    return bytes(datos)

@@ -290,9 +290,35 @@ def _capas(l):
         l.linea([(12, y - 4), (21, y), (12, y + 4), (3, y)], cerrada=True, rellenar=color, ancho=1.2)
 
 
+def _materiales(l):
+    l.rect(5, 4, 14, 17, rellenar=l.fondo, radio=1.5)
+    l.rect(9, 2.5, 6, 3, rellenar=l.fondo, grosor=1.2)
+    for y in (10, 14, 18):
+        l.linea([(8, y - 1), (9.2, y), (11, y - 2)], VERDE, 1.4)
+        l.linea([(12.5, y - 1), (16.5, y - 1)], ancho=1.2)
+
+
+def _base_datos(l):
+    """Cilindro (el símbolo usual de una base de datos) con la tapa azul."""
+    l.pluma(None, 1.4)
+    l.relleno(l.fondo)
+    l.p.drawEllipse(QPointF(12, 18), 7, 2.5)
+    l.p.setPen(Qt.PenStyle.NoPen)
+    l.p.drawRect(QRectF(5, 7, 14, 11))
+    l.linea([(5, 7), (5, 18)], ancho=1.4)
+    l.linea([(19, 7), (19, 18)], ancho=1.4)
+    l.pluma(None, 1.0)
+    l.relleno(None)
+    l.p.drawArc(QRectF(5, 10, 14, 5), 180 * 16, 180 * 16)  # separación de la mitad
+    l.pluma(None, 1.4)
+    l.relleno(AZUL)
+    l.p.drawEllipse(QPointF(12, 7), 7, 2.5)
+
+
 DIBUJOS = {
     "nuevo": _nuevo, "abrir": _abrir, "guardar": _guardar, "deshacer": _deshacer, "rehacer": _rehacer,
-    "borrar": _borrar, "importar": _importar, "memoria": _memoria, "seleccion": _seleccion, "lote": _lote,
+    "borrar": _borrar, "importar": _importar, "memoria": _memoria, "materiales": _materiales,
+    "base_datos": _base_datos, "seleccion": _seleccion, "lote": _lote,
     "bloque": _bloque, "fuente": _fuente, "matriz": _matriz, "info": _info, "turnos": _turnos, "red": _red,
     "configuracion": _configuracion, "curvas": _curvas, "dxf": _dxf, "satelital": _satelital,
     "ver_todo": _ver_todo, "acercar": _acercar, "alejar": _alejar, "capas": _capas,

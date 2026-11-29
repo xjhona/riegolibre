@@ -51,11 +51,12 @@ class PruebasBarras(unittest.TestCase):
     def test_barra_de_iconos(self):
         v = self.v
         acciones = [a for a in v.barra_iconos.actions() if not a.isSeparator()]
-        self.assertEqual(len(acciones), 23)
+        self.assertEqual(len(acciones), 24)
         for accion in acciones:
             self.assertFalse(accion.icon().isNull(), accion.text())
             self.assertTrue(accion.toolTip(), accion.text())
-        for clave in ("nuevo", "abrir", "guardar", "deshacer", "red", "configuracion", "ver_todo"):
+        for clave in ("nuevo", "abrir", "guardar", "deshacer", "red", "materiales", "memoria", "configuracion",
+                      "ver_todo"):
             self.assertIn(v.acciones[clave], acciones)
         for nombre in ("seleccion", "lote", "fuente", "matriz", "info"):
             self.assertIn(v.acciones_herramientas[nombre], acciones)
