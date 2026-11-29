@@ -22,9 +22,13 @@ def main(argumentos=None):
     from riegolibre_escritorio.estilo import aplicar_tema, traducir_qt
     from riegolibre_escritorio.ventana import VentanaPrincipal
 
+    from riegolibre_escritorio import icono_app
+
+    icono_app.fijar_id_de_aplicacion()  # antes de abrir ventanas: la barra de tareas usa el icono propio
     app = QApplication(argumentos)
     app.setOrganizationName("RiegoLibre")
     app.setApplicationName("RiegoLibre")
+    app.setWindowIcon(icono_app.icono())
     traducir_qt(app)
     aplicar_tema(app)
     ventana = VentanaPrincipal()

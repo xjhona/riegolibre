@@ -10,6 +10,8 @@ red principal estaba calculada, también la red.
 
 import copy
 import os
+import subprocess
+import sys
 from typing import Optional
 
 from PySide6.QtCore import QEventLoop, QRectF, QSize, QThread, Qt, Signal
@@ -41,6 +43,7 @@ FILTRO_PROYECTO = f"Proyecto de RiegoLibre (*{archivo.EXTENSION})"
 FILTRO_MCP = "Diseño del servidor MCP (*_datos.json)"
 FILTRO_DXF = "Dibujo de CAD (*.dxf)"
 FILTRO_IMAGEN = "Imagen con archivo de mundo (*.jpg *.jpeg *.png)"
+FILTRO_GEOJSON = "GeoJSON (*.geojson)"
 FALTAN_LIBRERIAS = ("Para leer el DXF faltan librerías de Python ({}). Instálelas con:\n"
                     "python -m pip install -r requisitos_escritorio.txt")
 # acción: icono de `iconos.py` (las herramientas del mapa usan el icono de su mismo nombre)
@@ -205,6 +208,11 @@ class VentanaPrincipal(QMainWindow):
             "guardar_como": self._accion("Guardar &como…", self.guardar_como, "Ctrl+Shift+S"),
             "importar_mcp": self._accion("&Importar diseño del MCP…", self.importar_mcp, "Ctrl+I",
                                          "Abre el …_datos.json que escribe exportar_proyecto del servidor MCP"),
+            "exportar_dxf": self._accion("Exportar a &DXF…", self.exportar_dxf, "Ctrl+E",
+                                         "Lotes, laterales, portalaterales, válvulas, matriz, red y dibujo a un DXF por "
+                                         "capas, en coordenadas UTM (como «Export → DXF» de IRRICAD)"),
+            "exportar_geojson": self._accion("Exportar a &GeoJSON…", self.exportar_geojson, None,
+                                             "Subunidades, laterales, válvulas y red calculada para un SIG"),
             "memoria": self._accion("&Memoria de cálculo…", self.abrir_memoria, "Ctrl+M",
                                     "Vista previa de la memoria y exportación a PDF, Word/LibreOffice (ODT) o HTML"),
             "subunidad": self._accion("Resultados de la &subunidad…", self.abrir_subunidad, "Ctrl+U",
@@ -222,6 +230,9 @@ class VentanaPrincipal(QMainWindow):
             "configuracion": self._accion("&Configuración…", self.configuracion, None,
                                           "Base de datos de componentes (.mdb de IRRICAD) y grosor de las líneas"),
             "acerca": self._accion("&Acerca de RiegoLibre", self.acerca_de),
+            "acceso_directo": self._accion("Crear acceso directo en el &escritorio", self.crear_acceso_directo, None,
+                                           "Acceso directo «RiegoLibre» con el icono del programa (reemplaza el que "
+                                           "haya con ese nombre)"),
             "deshacer": self._accion("&Deshacer", self.deshacer, QKeySequence.StandardKey.Undo),
             "rehacer": self._accion("&Rehacer", self.rehacer, "Ctrl+Y"),
             "goteo": self._accion("&Bloque de goteo del proyecto…", self.editar_goteo, None,
@@ -252,8 +263,13 @@ class VentanaPrincipal(QMainWindow):
         a["borrar"].setShortcutContext(Qt.ShortcutContext.WidgetShortcut)  # Supr lo atiende el mapa
         self.pila.indexChanged.connect(lambda _=None: self._estado_deshacer())
         menu = self.menuBar().addMenu("&Proyecto")
-        for clave in ("nuevo", "abrir", "guardar", "guardar_como", None, "importar_mcp", None, "salir"):
+        for clave in ("nuevo", "abrir", "guardar", "guardar_como", None, "importar_mcp"):
             menu.addSeparator() if clave is None else menu.addAction(a[clave])
+        exportar = menu.addMenu("&Exportar")
+        exportar.addAction(a["exportar_dxf"])
+        exportar.addAction(a["exportar_geojson"])
+        menu.addSeparator()
+        menu.addAction(a["salir"])
         menu = self.menuBar().addMenu("&Editar")
         for clave in ("deshacer", "rehacer", None, "borrar", None, "bloque", "goteo", "turnos"):
             menu.addSeparator() if clave is None else menu.addAction(a[clave])
@@ -286,6 +302,8 @@ class VentanaPrincipal(QMainWindow):
         menu.addAction(a["configuracion"])
         menu.addAction(a["base_datos"])
         menu = self.menuBar().addMenu("A&yuda")
+        if sys.platform == "win32":
+            menu.addAction(a["acceso_directo"])
         menu.addAction(a["acerca"])
 
         self._estado_deshacer()
@@ -1143,6 +1161,60 @@ class VentanaPrincipal(QMainWindow):
                 dialogo.deleteLater()
                 setattr(self, nombre, None)
 
+    # ------------------------------------------------------------ exportar
+
+    def _ruta_para_guardar(self, titulo: str, extension: str, filtro: str) -> Optional[str]:
+        sugerido = os.path.join(self._carpeta(), self.proyecto.nombre + extension)
+        ruta, _ = QFileDialog.getSaveFileName(self, titulo, sugerido, filtro)
+        if not ruta:
+            return None
+        if not ruta.lower().endswith(extension):
+            ruta += extension
+        self._recordar_carpeta(ruta)
+        return ruta
+
+    def exportar_dxf(self, ruta: Optional[str] = None, capas=None):
+        """Exporta el diseño a DXF por capas (como «File → Export → DXF» de IRRICAD). Devuelve la ruta o None."""
+        from .dialogo_exportar import DialogoExportarDxf
+        from .exportar_dxf import exportar_dxf
+        if capas is None:
+            dialogo = DialogoExportarDxf(self.proyecto.estilos_capas, self)
+            if dialogo.exec() != QDialog.DialogCode.Accepted:
+                return None
+            capas = dialogo.capas()
+            if not capas:
+                QMessageBox.information(self, "RiegoLibre", "Marque al menos una capa para exportar.")
+                return None
+        ruta = ruta or self._ruta_para_guardar("Exportar a DXF", ".dxf", FILTRO_DXF)
+        if not ruta:
+            return None
+        try:
+            cuenta = exportar_dxf(self.proyecto, ruta, capas)
+        except (OSError, RuntimeError) as error:
+            QMessageBox.warning(self, "RiegoLibre", f"No se pudo exportar el DXF:\n{error}")
+            return None
+        resumen = ", ".join(f"{capa} {n}" for capa, n in cuenta.items())
+        self.statusBar().showMessage(f"DXF guardado en {ruta} ({resumen or 'sin entidades'})", 15000)
+        return ruta
+
+    def exportar_geojson(self, ruta: Optional[str] = None):
+        """Subunidades, laterales, válvulas y red calculada en un GeoJSON (el mismo del servidor MCP)."""
+        import json
+        if not self.proyecto.subunidades:
+            QMessageBox.information(self, "RiegoLibre", "No hay subunidades calculadas para exportar.")
+            return None
+        ruta = ruta or self._ruta_para_guardar("Exportar a GeoJSON", ".geojson", FILTRO_GEOJSON)
+        if not ruta:
+            return None
+        try:
+            with open(ruta, "w", encoding="utf-8") as salida:
+                json.dump(self.proyecto.geojson(), salida, ensure_ascii=False)
+        except OSError as error:
+            QMessageBox.warning(self, "RiegoLibre", f"No se pudo exportar el GeoJSON:\n{error}")
+            return None
+        self.statusBar().showMessage(f"GeoJSON guardado en {ruta}", 10000)
+        return ruta
+
     def _carpeta(self):
         from .estilo import ajustes
         if self.proyecto.ruta:
@@ -1194,6 +1266,15 @@ class VentanaPrincipal(QMainWindow):
         else:
             self.statusBar().showMessage("Base de datos de componentes cambiada: el diseño se volvió a calcular "
                                          "con ella.", 15000)
+
+    def crear_acceso_directo(self):
+        from .acceso_directo import crear_acceso_directo
+        try:
+            ruta = crear_acceso_directo()
+        except (OSError, subprocess.SubprocessError) as error:
+            QMessageBox.warning(self, "RiegoLibre", f"No se pudo crear el acceso directo:\n{error}")
+            return
+        self.statusBar().showMessage(f"Acceso directo creado: {ruta}", 10000)
 
     def acerca_de(self):
         QMessageBox.about(self, "Acerca de RiegoLibre",

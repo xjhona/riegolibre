@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPat
 from riegolibre.nucleo.turnos import PALETA as PALETA_TURNOS
 
 from . import dibujos
-from .capas import CAPAS
+from .capas import CAPAS, PALETA_DIAMETROS
 from .edicion import nodos_matriz, tramos_en_nodo
 
 FACTOR_ZOOM = 1.25
@@ -32,8 +32,6 @@ Z_IMAGEN = -10.0  # la imagen de fondo, debajo de todo (las curvas de nivel van 
 
 TIPOS_LINEA = {"solida": Qt.PenStyle.SolidLine, "discontinua": Qt.PenStyle.DashLine,
                "punteada": Qt.PenStyle.DotLine, "punto_raya": Qt.PenStyle.DashDotLine}
-# Diámetros de la red, del menor al mayor
-PALETA_DIAMETROS = ["#fdd835", "#fb8c00", "#e53935", "#8e24aa", "#3949ab", "#00897b", "#6d4c41", "#212121"]
 
 
 def color_turno(turno: int) -> str:

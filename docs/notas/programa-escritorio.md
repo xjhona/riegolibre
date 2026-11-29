@@ -16,7 +16,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   en español con `qtbase_es.qm` (`estilo.traducir_qt`).
 - Pendiente por etapas: 2) edición (dibujar lotes, fuente, matriz con imán, deshacer, bloque por lote, info, tabla);
   3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (hecho el 2026-11-29, ver abajo; falta el
-  catálogo dentro del proyecto); 5) planos PDF y exportar DXF/GeoJSON; 6) PyInstaller + instalador e iconos.
+  catálogo dentro del proyecto); 5) exportar DXF/GeoJSON (hecho, ver abajo), falta planos PDF; 6) icono
+  propio (hecho), faltan PyInstaller e instalador.
 
 ## Decisiones del usuario
 - **Barra de capas como la «Layer Bar» de IRRICAD**, no como el panel de QGIS (2026-11-26, con capturas de IRRICAD):
@@ -210,4 +211,32 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   una sola vez al cerrarla si hubo cambios. Al cambiar la base se cierran las ventanas de informes.
 - matplotlib pasa a `requisitos_escritorio.txt` (sin él la ventana y la memoria salen sin gráficos y lo avisan).
 - Pruebas: `tests/test_escritorio_informes.py`. Falta la prueba a mano del usuario.
+
+## Exportar a DXF y GeoJSON (2026-11-29)
+- Pedido del usuario: exportar a DXF como IRRICAD. «Proyecto → Exportar → Exportar a DXF…» (Ctrl+E): un cuadro con
+  las capas de la barra (marcadas las visibles; la imagen satelital no se exporta) y luego dónde guardar.
+- `exportar_dxf.py` (sin Qt, ezdxf, DXF R2013): una capa del DXF por capa de la barra, sin tildes (VÁLVULAS →
+  VALVULAS), con su color (RGB), tipo de línea (Continuous, DASHED, DOT, DASHDOT) y grosor (0.25 mm por píxel, al
+  grosor válido más cercano); las no elegidas quedan creadas pero apagadas. Coordenadas UTM en metros
+  ($INSUNITS = 6). Lotes: polilíneas cerradas (sin calcular, en rojo); laterales: LINE; portalateral: polilínea;
+  válvulas: bloque VALVULA con atributos invisibles SUBUNIDAD, TURNO, PRESION_M y CAUDAL_M3H; fuente: bloque
+  FUENTE; matriz: LINE por tramo y bloque NODO en cada nodo; red: polilínea por tramo con el color de su diámetro
+  (`capas.PALETA_DIAMETROS`, la del mapa) y la tubería como texto a lo largo; dibujo libre: CIRCLE y ARC exactos;
+  curvas de nivel: polilíneas con su cota como elevación y las maestras más gruesas. Alto de los textos: diagonal
+  del proyecto / 300, redondeado a 0.25 m (mínimo 0.5 m).
+- El DXF pasa `audit()` de ezdxf y el propio programa vuelve a leer sus lotes (con los rótulos de TEXTO como nombre).
+- «Exportar a GeoJSON…»: el GeoJSON del servidor MCP (`ProyectoRiego.geojson`).
+- Falta: abrirlo a mano en AutoCAD/BricsCAD/LibreCAD para confirmar colores, grosores y bloques; IRRICAD puede tener
+  opciones de exportación que aquí no están (por ejemplo, elegir la versión del DXF o exportar solo lo seleccionado).
+
+## Icono propio y acceso directo (2026-11-29)
+- Pedido del usuario: el acceso directo mostraba el icono de Python. `icono_app.py` dibuja con QPainter una gota sobre
+  una línea de goteo en un cuadro verde redondeado (sin la línea por debajo de 32 px). Es el icono de la ventana
+  (`app.setWindowIcon`) y, con `SetCurrentProcessExplicitAppUserModelID("RiegoLibre.Escritorio")`, el de la barra de
+  tareas (sin eso Windows agrupa la ventana con Python).
+- `riegolibre_escritorio/riegolibre.ico` (en el repositorio): PNG de 16 a 256 px dentro del .ico, escrito por
+  `icono_app.escribir_ico()`; volver a correrlo si cambia el dibujo.
+- `acceso_directo.py`: «Ayuda → Crear acceso directo en el escritorio» (solo Windows) escribe `RiegoLibre.lnk` con
+  WScript.Shell por PowerShell: `%LOCALAPPDATA%\Python\bin\pythonw.exe -m riegolibre_escritorio` en la carpeta del
+  repositorio, con el .ico. El acceso del escritorio del usuario (OneDrive\Escritorio) se actualizó así el 2026-11-29.
 

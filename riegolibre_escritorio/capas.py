@@ -25,6 +25,8 @@ CAPAS = {
     "CURVAS_NIVEL": ("#a1887f", "solida", 0.6, "Curvas de nivel del terreno (las maestras, más gruesas)"),
     "IMAGEN_SATELITAL": ("#9e9e9e", "solida", 1.0, "Imagen satelital de fondo (menú Terreno → Imagen satelital)"),
 }
+# Diámetros de la red, del menor al mayor (en el mapa y en el DXF)
+PALETA_DIAMETROS = ["#fdd835", "#fb8c00", "#e53935", "#8e24aa", "#3949ab", "#00897b", "#6d4c41", "#212121"]
 CAPAS_IMAGEN = {"IMAGEN_SATELITAL"}  # sin color ni línea: solo transparencia
 TIPOS_LINEA = {"solida": "Sólida", "discontinua": "Discontinua", "punteada": "Punteada", "punto_raya": "Punto y raya"}
 
