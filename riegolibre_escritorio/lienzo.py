@@ -10,6 +10,7 @@ cualquier zoom.
 """
 
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List
 
@@ -26,6 +27,7 @@ from .capas import CAPAS, PALETA_DIAMETROS
 from .edicion import nodos_matriz, tramos_en_nodo
 
 FACTOR_ZOOM = 1.25
+DOBLE_ESC_S = 0.7  # dos Esc con menos de esto entre ellos: volver a la herramienta Seleccionar
 PAUSA_ZOOM_MS = 250  # tras tanto sin zoom, las curvas de nivel dejan el borrador y se pintan con calidad completa
 RADIO_ESCENA_M = 200_000.0  # el mapa se puede recorrer hasta esta distancia del origen (aunque esté vacío)
 Z_IMAGEN = -10.0  # la imagen de fondo, debajo de todo (las curvas de nivel van en -1)
@@ -77,10 +79,13 @@ def _pluma(color, ancho, estilo=Qt.PenStyle.SolidLine):
 
 class Lienzo(QGraphicsView):
     """Vista del mapa. Emite `coordenadas(x, y)` al mover el ratón, en las coordenadas del proyecto, y
-    `menu_contextual(x, y, posición global)` con el clic derecho (el menú lo arma la ventana)."""
+    `menu_contextual(x, y, posición global)` con el clic derecho (el menú lo arma la ventana) y `doble_escape()`
+    al apretar Esc dos veces seguidas (la ventana vuelve a la herramienta Seleccionar). El primer Esc llega a la
+    herramienta como siempre (cancela el trazo); el segundo ya no."""
 
     coordenadas = Signal(float, float)
     menu_contextual = Signal(float, float, object)
+    doble_escape = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -104,6 +109,7 @@ class Lienzo(QGraphicsView):
         self.texto_imagen = ""  # fuente y fecha de la imagen de fondo (para la barra de capas)
         self._pixmap = (None, None)  # (archivo, QPixmap) de la imagen de fondo: no se vuelve a leer al redibujar
         self._paneo = None  # posición del botón central al desplazar
+        self._ultimo_esc = None  # cuándo se apretó el último Esc (time.monotonic), para el doble Esc
         self._fin_zoom = QTimer(self)  # al dejar de hacer zoom, las curvas se repintan con calidad completa
         self._fin_zoom.setSingleShot(True)
         self._fin_zoom.setInterval(PAUSA_ZOOM_MS)
@@ -279,6 +285,7 @@ class Lienzo(QGraphicsView):
         return self.de_escena(self.mapToScene(evento.position().toPoint()))
 
     def mousePressEvent(self, evento):  # noqa: N802 (Qt)
+        self._ultimo_esc = None  # un clic entre los dos Esc no cuenta como doble Esc
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._paneo = evento.position()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -319,6 +326,15 @@ class Lienzo(QGraphicsView):
         super().mouseDoubleClickEvent(evento)
 
     def keyPressEvent(self, evento):  # noqa: N802 (Qt)
+        if evento.key() == Qt.Key.Key_Escape and not evento.isAutoRepeat():
+            ahora = time.monotonic()
+            if self._ultimo_esc is not None and ahora - self._ultimo_esc <= DOBLE_ESC_S:
+                self._ultimo_esc = None
+                self.doble_escape.emit()  # la ventana pasa a Seleccionar, sea cual sea la herramienta
+                return
+            self._ultimo_esc = ahora
+        else:
+            self._ultimo_esc = None
         if self.herramienta is not None and self.herramienta.tecla(evento):
             return
         super().keyPressEvent(evento)

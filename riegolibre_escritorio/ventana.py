@@ -142,6 +142,7 @@ class VentanaPrincipal(QMainWindow):
         self.setCentralWidget(self.lienzo)
         self.lienzo.coordenadas.connect(self._mostrar_coordenadas)
         self.lienzo.menu_contextual.connect(self._menu_mapa)
+        self.lienzo.doble_escape.connect(self._volver_a_seleccionar)
 
         self.barra_capas = BarraCapas()
         self.barra_capas.visibilidad.connect(self._visibilidad_capa)
@@ -443,6 +444,11 @@ class VentanaPrincipal(QMainWindow):
             self.boton_dibujo.setDefaultAction(self.acciones_herramientas[nombre])
         self.lienzo.fijar_herramienta(self.herramientas[nombre])
         self.lienzo.setFocus()
+
+    def _volver_a_seleccionar(self):
+        """Esc dos veces seguidas en el mapa: a la herramienta Seleccionar, venga de la herramienta que venga."""
+        if not self._ocupado and self.lienzo.herramienta is not self.herramientas["seleccion"]:
+            self.usar_herramienta("seleccion")
 
     @property
     def seleccion(self):

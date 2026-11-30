@@ -15,6 +15,7 @@
 - Clic derecho (cualquier herramienta): el menú del mapa, que arma la ventana (como el de IRRICAD); mientras se
   dibuja trae «Terminar» y «Reiniciar» el trazo.
 - Información: clic en un objeto muestra su ficha («Object Info»).
+- Esc dos veces seguidas (cualquier herramienta): vuelve a Seleccionar (lo detecta el lienzo, `doble_escape`).
 
 Todas usan el imán: el punto se pega al vértice (cuadro) o al borde (rombo) más cercano a menos de
 `TOLERANCIA_PX` píxeles; con Mayús apretada no se usa el imán.

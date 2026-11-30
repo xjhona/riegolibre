@@ -151,6 +151,12 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   deshacer. Ficha de información con radio, longitud, perímetro y área. Herramientas: `herramientas_dibujo.py`.
 - Falta la prueba a mano del usuario.
 
+## Doble Esc: volver a Seleccionar (2026-11-29)
+- Pedido del usuario: Esc dos veces seguidas vuelve a la herramienta Seleccionar, sea cual sea la activa. El lienzo
+  lo detecta (`DOBLE_ESC_S` = 0.7 s, sin repetición de tecla; un clic entre los dos lo anula) y emite
+  `doble_escape`; la ventana llama `usar_herramienta("seleccion")`. El primer Esc sigue llegando a la herramienta
+  (cancela el trazo); el segundo no. Solo con el foco en el mapa. Falta la prueba a mano del usuario.
+
 ## Bloque desde una figura del dibujo (2026-11-27)
 - Video del usuario en IRRICAD (sin audio): rectángulo en DRAWING → seleccionarlo → botón «Tape Irrigation Block» →
   aviso IMPT 42 «Create block / block entities from selected items. Continue?» Sí → cuadro del bloque (pestaña Block:

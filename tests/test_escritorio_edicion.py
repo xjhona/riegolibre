@@ -384,6 +384,25 @@ class PruebasVentanaEdicion(unittest.TestCase):
         self.clic(X0 + 20, Y0 + 50)
         self.tecla(Qt.Key.Key_Escape)
         self.assertEqual(len(v.proyecto.datos["lotes"]), 2)
+        self.assertTrue(v.acciones_herramientas["lote"].isChecked())  # un Esc: sigue en Lote
+
+        # Esc dos veces seguidas: a Seleccionar, venga de la herramienta que venga
+        for nombre in ("lote", "matriz", "fuente", "info", "dibujo_circulo"):
+            v.usar_herramienta(nombre)
+            if nombre in ("lote", "matriz", "dibujo_circulo"):
+                self.clic(X0 + 10, Y0 + 50)  # trazo a medias: el primer Esc lo cancela
+            self.tecla(Qt.Key.Key_Escape)
+            self.tecla(Qt.Key.Key_Escape)
+            self.assertIs(v.lienzo.herramienta, v.herramientas["seleccion"], nombre)
+            self.assertTrue(v.acciones_herramientas["seleccion"].isChecked(), nombre)
+        self.assertEqual(len(v.proyecto.datos["lotes"]), 2)
+        self.assertEqual(v.proyecto.datos.get("dibujos", []), [])
+        # Un clic entre los dos Esc no cuenta como doble Esc
+        v.usar_herramienta("lote")
+        self.tecla(Qt.Key.Key_Escape)
+        self.clic(X0 + 10, Y0 + 50)
+        self.tecla(Qt.Key.Key_Escape)
+        self.assertIs(v.lienzo.herramienta, v.herramientas["lote"])
 
         # Fuente (dos veces: queda una) y matriz que empieza en ella por el imán
         self.dibujar("fuente", [(X0 + 10, Y0 - 25)], terminar=None)
