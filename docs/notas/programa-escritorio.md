@@ -1,7 +1,7 @@
 # Programa de escritorio sin QGIS (`riegolibre_escritorio/`)
 
 Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corra **sin QGIS**. El prototipo
-`riegolibre_app/` (ventana propia sobre las librerías de QGIS) queda solo como referencia de menús y flujos.
+`riegolibre_app/` (ventana propia sobre las librerías de QGIS) se retiró del repositorio el 2026-12-01.
 
 ## Arquitectura aprobada (2026-11-26)
 - PySide6 (Qt) con lienzo propio sobre `QGraphicsView`; nada de `import qgis` (`tests/test_escritorio.py` lo revisa).
