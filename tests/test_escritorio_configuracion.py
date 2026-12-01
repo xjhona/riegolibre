@@ -143,6 +143,46 @@ class PruebasDialogo(unittest.TestCase):
         self.assertEqual(v.proyecto.estilos_capas["LATERALES"]["ancho"], 3.0)
         self.assertEqual(v.proyecto.estilos_capas["PORTALATERALES"]["ancho"], CAPAS["PORTALATERALES"][2])
 
+    def test_carpeta_de_trabajo(self):
+        v = self.ventana
+        trabajo = os.path.join(self.carpeta.name, "Proyectos")
+        ultima = os.path.join(self.carpeta.name, "Descargas")
+        os.makedirs(trabajo)
+        os.makedirs(ultima)
+        v._recordar_carpeta(os.path.join(ultima, "lotes.dxf"))
+        self.assertEqual(v._carpeta(), ultima)  # sin carpeta predeterminada: la última usada
+
+        d = self.dialogo()
+        self.assertEqual(d.pestanas.tabText(0), "General")
+        self.assertEqual(d.edit_carpeta.text(), "")
+        with mock.patch.object(self.modulo.QFileDialog, "getExistingDirectory", return_value=trabajo):
+            d.elegir_carpeta()
+        self.assertEqual(d.edit_carpeta.text(), os.path.normpath(trabajo))
+        d.reject()
+        self.assertEqual(v._carpeta(), ultima)  # cancelar no la guarda
+
+        d = self.dialogo()
+        d.edit_carpeta.setText(trabajo)
+        d.accept()
+        self.assertEqual(v._carpeta(), trabajo)
+        v._recordar_carpeta(os.path.join(ultima, "otro.dxf"))
+        self.assertEqual(v._carpeta(), trabajo)  # la predeterminada gana a la última usada
+        self.assertEqual(self.dialogo().edit_carpeta.text(), trabajo)  # queda para la próxima vez
+
+        v.proyecto.ruta = os.path.join(ultima, "finca.riegolibre")
+        self.assertEqual(v._carpeta(), ultima)  # proyecto guardado: su carpeta
+        v.proyecto.ruta = None
+
+        os.rmdir(trabajo)  # carpeta borrada: vuelve a la última usada
+        self.assertEqual(v._carpeta(), ultima)
+        os.rmdir(ultima)
+        self.assertEqual(v._carpeta(), os.path.expanduser("~"))
+
+        d = self.dialogo()
+        d.boton_quitar_carpeta.click()
+        d.accept()
+        self.assertEqual(self.modulo.carpeta_de_trabajo(), "")
+
     def test_cancelar_no_cambia_los_grosores(self):
         d = self.dialogo()
         d.cajas_grosor["LATERALES"].setValue(6.0)

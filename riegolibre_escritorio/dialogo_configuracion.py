@@ -3,7 +3,10 @@
 # RiegoLibre: software libre; ver los archivos LICENSE y NOTICE (autoría y condiciones adicionales).
 """Ventana «Configuración», como «Settings» de IRRICAD.
 
-Por ahora tiene la pestaña «Riego: diseño» («Irrigation - Design Specific»):
+Pestaña «General»: carpeta de trabajo predeterminada, donde empiezan los cuadros de abrir, importar y exportar
+(`carpeta_inicial`).
+
+Pestaña «Riego: diseño» («Irrigation - Design Specific»):
 - Base de datos de componentes: importar un .mdb de IRRICAD (queda como la base de materiales del equipo, la misma
   que usa el complemento de QGIS: `riegolibre.nucleo.base_datos.ruta_base_usuario()`) o volver al catálogo genérico.
 - Líneas: grosor de laterales, portalaterales, tubería matriz y red calculada. Se aplican al proyecto abierto;
@@ -28,7 +31,27 @@ from .capas import LINEAS_RIEGO, grosores_por_omision, limpiar_grosores
 
 CLAVE_GROSORES = "configuracion/grosores"
 CLAVE_MDB = "configuracion/base_mdb"  # ruta completa del último .mdb importado
+CLAVE_CARPETA = "configuracion/carpeta_trabajo"  # carpeta predeterminada de los cuadros de abrir y guardar
+CLAVE_ULTIMA = "carpeta"  # última carpeta usada (se recuerda sola)
 FILTRO_MDB = "Base de datos de IRRICAD (*.mdb);;Todos los archivos (*)"
+
+
+def carpeta_de_trabajo() -> str:
+    """La carpeta predeterminada elegida en «Configuración → General» ("" si no hay o ya no existe)."""
+    carpeta = estilo.ajustes().value(CLAVE_CARPETA, "") or ""
+    return carpeta if carpeta and os.path.isdir(carpeta) else ""
+
+
+def carpeta_inicial(ruta_proyecto: str = "") -> str:
+    """Dónde empiezan los cuadros de abrir, importar y exportar: la carpeta del proyecto guardado; si no, la
+    carpeta de trabajo predeterminada; si no hay, la última usada; y si tampoco existe, la del usuario."""
+    if ruta_proyecto and os.path.isdir(os.path.dirname(ruta_proyecto)):
+        return os.path.dirname(ruta_proyecto)
+    ultima = estilo.ajustes().value(CLAVE_ULTIMA, "") or ""
+    for carpeta in (carpeta_de_trabajo(), ultima):
+        if carpeta and os.path.isdir(carpeta):
+            return carpeta
+    return os.path.expanduser("~")
 
 
 def grosores_predeterminados() -> Dict[str, float]:
@@ -88,6 +111,7 @@ class DialogoConfiguracion(QDialog):
         self.grosores_cambiados = False
 
         pestanas = QTabWidget()
+        pestanas.addTab(self._pestana_general(), "General")
         pestanas.addTab(self._pestana_riego(), "Riego: diseño")
         self.pestanas = pestanas
 
@@ -108,7 +132,43 @@ class DialogoConfiguracion(QDialog):
         self.resize(560, 0)
         self.mostrar_base()
 
-    # ------------------------------------------------------------ pestaña
+    # ------------------------------------------------------------ pestañas
+
+    def _pestana_general(self) -> QWidget:
+        pagina = QWidget()
+        grupo = QGroupBox("Carpeta de trabajo")
+        self.edit_carpeta = QLineEdit(estilo.ajustes().value(CLAVE_CARPETA, "") or "")
+        self.edit_carpeta.setReadOnly(True)
+        self.edit_carpeta.setPlaceholderText("(ninguna: se usa la última carpeta abierta)")
+        self.boton_carpeta = QToolButton()
+        self.boton_carpeta.setText("…")
+        self.boton_carpeta.setToolTip("Elegir la carpeta predeterminada")
+        self.boton_carpeta.clicked.connect(self.elegir_carpeta)
+        self.boton_quitar_carpeta = QPushButton("Quitar")
+        self.boton_quitar_carpeta.setToolTip("Volver a empezar en la última carpeta usada")
+        self.boton_quitar_carpeta.clicked.connect(lambda: self.edit_carpeta.setText(""))
+        fila = QHBoxLayout()
+        fila.addWidget(self.edit_carpeta, 1)
+        fila.addWidget(self.boton_carpeta)
+        fila.addWidget(self.boton_quitar_carpeta)
+        nota = QLabel("Los cuadros de abrir, importar (DXF, imágenes, diseños) y exportar empiezan en esta carpeta, "
+                      "también en los proyectos futuros. Con un proyecto ya guardado empiezan en la carpeta del "
+                      "proyecto.")
+        nota.setWordWrap(True)
+        nota.setEnabled(False)
+        caja = QVBoxLayout(grupo)
+        caja.addLayout(fila)
+        caja.addWidget(nota)
+        disposicion = QVBoxLayout(pagina)
+        disposicion.addWidget(grupo)
+        disposicion.addStretch(1)
+        return pagina
+
+    def elegir_carpeta(self):
+        inicio = self.edit_carpeta.text() or carpeta_inicial()
+        carpeta = QFileDialog.getExistingDirectory(self, "Carpeta de trabajo predeterminada", inicio)
+        if carpeta:
+            self.edit_carpeta.setText(os.path.normpath(carpeta))
 
     def _pestana_riego(self) -> QWidget:
         pagina = QWidget()
@@ -233,6 +293,7 @@ class DialogoConfiguracion(QDialog):
                                 "proyectos nuevos.")
 
     def accept(self):
+        estilo.ajustes().setValue(CLAVE_CARPETA, self.edit_carpeta.text())
         for nombre, valor in self.grosores().items():
             if self.estilos[nombre]["ancho"] != valor:
                 self.estilos[nombre]["ancho"] = valor

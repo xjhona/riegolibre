@@ -211,7 +211,8 @@ class DialogoMemoria(QDialog):
 
     def _elegir_exportacion(self):
         nombre = re.sub(r"[^\w\- ]+", "", self.controles["proyecto"].text()).strip() or "proyecto"
-        carpeta = os.path.dirname(self.proyecto.ruta) if self.proyecto.ruta else ""
+        from .dialogo_configuracion import carpeta_inicial
+        carpeta = carpeta_inicial(self.proyecto.ruta or "")
         ruta, filtro = QFileDialog.getSaveFileName(self, "Exportar memoria de cálculo",
                                                    os.path.join(carpeta, f"Memoria de cálculo - {nombre}.pdf"),
                                                    ";;".join(FILTROS))

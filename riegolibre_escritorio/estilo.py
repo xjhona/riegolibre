@@ -8,6 +8,7 @@ De `riegolibre.gui.tema` solo se usan la paleta y la hoja de estilo, que no impo
 """
 
 import html
+import os
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QSettings, QTranslator
 from PySide6.QtGui import QFontDatabase
@@ -28,7 +29,13 @@ def traducir_qt(aplicacion):
     return traductor
 
 
+VARIABLE_AJUSTES = "RIEGOLIBRE_AJUSTES"  # archivo .ini en lugar del registro (las pruebas no tocan los del usuario)
+
+
 def ajustes() -> QSettings:
+    ini = os.environ.get(VARIABLE_AJUSTES)
+    if ini:
+        return QSettings(ini, QSettings.Format.IniFormat)
     return QSettings("RiegoLibre", "RiegoLibre escritorio")
 
 

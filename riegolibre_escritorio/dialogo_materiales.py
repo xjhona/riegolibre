@@ -292,7 +292,8 @@ class DialogoMateriales(QDialog):
     # ------------------------------------------------------------ exportación
 
     def _elegir_exportacion(self):
-        carpeta = os.path.dirname(self.proyecto.ruta) if self.proyecto.ruta else ""
+        from .dialogo_configuracion import carpeta_inicial
+        carpeta = carpeta_inicial(self.proyecto.ruta or "")
         sugerido = os.path.join(carpeta, f"{self.proyecto.nombre} - lista de materiales.xlsx")
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar lista de materiales", sugerido,
                                               "Excel (*.xlsx);;CSV (*.csv)")

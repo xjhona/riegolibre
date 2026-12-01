@@ -1222,14 +1222,14 @@ class VentanaPrincipal(QMainWindow):
         return ruta
 
     def _carpeta(self):
-        from .estilo import ajustes
-        if self.proyecto.ruta:
-            return os.path.dirname(self.proyecto.ruta)
-        return ajustes().value("carpeta", os.path.expanduser("~"))
+        """Proyecto guardado → su carpeta; si no, la de «Configuración → General»; si no, la última usada."""
+        from .dialogo_configuracion import carpeta_inicial
+        return carpeta_inicial(self.proyecto.ruta or "")
 
     def _recordar_carpeta(self, ruta):
+        from .dialogo_configuracion import CLAVE_ULTIMA
         from .estilo import ajustes
-        ajustes().setValue("carpeta", os.path.dirname(os.path.abspath(ruta)))
+        ajustes().setValue(CLAVE_ULTIMA, os.path.dirname(os.path.abspath(ruta)))
 
     # ------------------------------------------------------------ red
 
