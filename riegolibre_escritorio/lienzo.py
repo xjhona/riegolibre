@@ -568,6 +568,14 @@ def dibujar_imagen(lienzo: Lienzo, capa: Capa, proyecto):
                          opacidad)
 
 
+def al_alcance(origen, extension) -> bool:
+    """La extensión (xmin, ymin, xmax, ymax) cabe con holgura en la escena alrededor de ese origen; si no, la vista
+    no llega a mostrarla (la escena solo se recorre hasta `RADIO_ESCENA_M`)."""
+    xmin, ymin, xmax, ymax = extension
+    distancia = max(abs(xmin - origen[0]), abs(xmax - origen[0]), abs(ymin - origen[1]), abs(ymax - origen[1]))
+    return distancia <= RADIO_ESCENA_M / 2
+
+
 def dibujar_proyecto(lienzo: Lienzo, proyecto, conservar_vista=False) -> Dict[str, Capa]:
     """Dibuja el proyecto en el lienzo con los estilos de capa del proyecto (`proyecto.estilos_capas`)."""
     from mcp_riegolibre.motor import _anillos_de
@@ -575,6 +583,8 @@ def dibujar_proyecto(lienzo: Lienzo, proyecto, conservar_vista=False) -> Dict[st
     transformacion = lienzo.transform()
     centro_proyecto = lienzo.de_escena(lienzo.mapToScene(lienzo.viewport().rect().center()))
     extension = proyecto.extension()
+    if conservar_vista and extension and not al_alcance(lienzo.origen, extension):
+        conservar_vista = False  # p. ej., lotes UTM importados en un proyecto vacío (origen 0, 0): recentrar
     if conservar_vista:  # el mismo origen: lo que se está dibujando no se corre
         lienzo.limpiar(lienzo.origen)
     else:

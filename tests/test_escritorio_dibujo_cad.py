@@ -267,6 +267,26 @@ class PruebasVentanaDibujo(unittest.TestCase):
         self.assertEqual(v.lienzo.capas["DIBUJO_CAD"].elementos, [])
         self.assertEqual(len(v.proyecto.datos["lotes"]), len(antes) + 3)  # los lotes importados quedan
 
+    def test_importar_en_proyecto_vacio_se_ve(self):
+        """En un proyecto nuevo el lienzo tiene el origen en (0, 0); los lotes UTM importados (a miles de km) deben
+        recentrarlo y quedar en la vista, también tras «Toda la extensión»."""
+        from PySide6.QtWidgets import QDialog
+
+        from riegolibre_escritorio.modelo import ProyectoRiego
+
+        v = self.v
+        v._cambiar_proyecto(ProyectoRiego({"nombre": "Nuevo", "lotes": []}), False)
+        self.assertEqual(v.lienzo.origen, (0.0, 0.0))
+        with mock.patch.object(self.ventana_modulo.DialogoDibujo, "exec", return_value=QDialog.DialogCode.Accepted):
+            v.importar_dibujo(self.ruta)
+        xmin, ymin, xmax, ymax = v.proyecto.extension()
+        lienzo = v.lienzo
+        for _ in range(2):
+            vista = lienzo.mapToScene(lienzo.viewport().rect()).boundingRect()
+            for x, y in ((xmin, ymin), (xmax, ymax)):
+                self.assertTrue(vista.contains(lienzo.a_escena(x, y)), (x, y, vista))
+            lienzo.ver_todo()
+
 
 if __name__ == "__main__":
     unittest.main()
