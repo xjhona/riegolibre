@@ -20,7 +20,7 @@ import json
 import os
 import re
 import shutil
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import List, Optional, Tuple
 
 from .emisores import Emisor
@@ -323,6 +323,30 @@ def cintas_activas():
     """Laterales con gotero de la base activa, por nombre ({} si no hay base)."""
     base = base_activa()
     return {} if base is None else {c.nombre: c for c in base.cintas if c.seleccionable}
+
+
+RUTA_CINTAS_GENERICAS = os.path.join(os.path.dirname(__file__), "datos", "cintas.json")
+
+
+def cintas_genericas() -> List[Cinta]:
+    """Cintas y mangueras con gotero de referencia (`nucleo/datos/cintas.json`)."""
+    with open(RUTA_CINTAS_GENERICAS, encoding="utf-8") as archivo:
+        return [_de_dict(Cinta, c) for c in json.load(archivo)["cintas"]]
+
+
+def cintas_disponibles():
+    """Las cintas que ofrece el bloque de goteo, por nombre: las de la base activa o, si no hay ninguna base,
+    las genéricas (como los emisores y las tuberías, que sin base salen del catálogo genérico)."""
+    if base_activa() is None:
+        return {c.nombre: c for c in cintas_genericas()}
+    return cintas_activas()
+
+
+def cinta_con_presion(cinta: Cinta, presion_entrada_m=None) -> Cinta:
+    """La cinta con otra presión de entrada de diseño («Inlet Pressure» del bloque); None deja la suya."""
+    if presion_entrada_m is None or float(presion_entrada_m) == cinta.presion_entrada_m:
+        return cinta
+    return replace(cinta, presion_entrada_m=float(presion_entrada_m))
 
 
 def valvulas_activas() -> List[ElementoHidraulico]:

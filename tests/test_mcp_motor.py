@@ -94,6 +94,52 @@ class PruebasMotor(unittest.TestCase):
             motor.disenar_proyecto({"goteo": {"cinta": dict(cinta, caudal=2), "separacion_hileras_m": 3.0},
                                     "lotes": [{"nombre": "A", "contorno": rectangulo(0, 0, 60, 30)}]})
 
+    def test_cinta_como_en_el_bloque_de_cinta(self):
+        """Con una cinta, el espaciamiento entre emisores es siempre el de la cinta (aunque el proyecto traiga
+        otro), y «presion_entrada_m» fija el caudal nominal de una cinta no autocompensada: q = k·h^x."""
+        from riegolibre.nucleo.base_datos import BaseDatos, Cinta, ElementoHidraulico, con_base_proyecto
+        cinta = Cinta("Cinta de prueba 0.5", diametro_interior_mm=16.0, k_emisor=0.316, exponente_emisor=0.5,
+                      espaciamiento_m=0.2, presion_entrada_m=10.0)
+        valvula = ElementoHidraulico("Válvula de prueba 2\"", k=0.05, n=2.0, c=0.3)
+        lote = {"nombre": "A", "contorno": rectangulo(0, 0, 60, 30)}
+        with con_base_proyecto(BaseDatos(cintas=[cinta], valvulas=[valvula])):
+            c = motor._config_goteo({"cinta": cinta.nombre, "espaciamiento_emisores_m": 0.4}, {})
+            tuberia, emisor, espaciamiento = motor._lateral_y_emisor(c)
+            self.assertEqual(espaciamiento, 0.2)
+            self.assertAlmostEqual(emisor.caudal_nominal_lh, 0.316 * 10 ** 0.5, places=6)
+            c = motor._config_goteo({"cinta": cinta.nombre, "presion_entrada_m": 8.0}, {})
+            self.assertAlmostEqual(motor._lateral_y_emisor(c)[1].caudal_nominal_lh, 0.316 * 8 ** 0.5, places=6)
+            self.assertEqual(tuberia.diametro_interior_mm, 16.0)
+
+            # Modelo de válvula: su pérdida H = K·Q² + C (Q en m³/h) se suma a la fija de la red
+            datos = {"fuente": [-20, -20], "lotes": [lote],
+                     "goteo": {"cinta": cinta.nombre, "separacion_hileras_m": 3.0, "modelo_valvula": "Válvula de"},
+                     "red": {"matriz": [[[-20, -20], [-20, 40], [80, 40]]], "perdida_valvula_m": 1.0}}
+            p = motor.disenar_proyecto(datos)
+            self.assertEqual(p.errores, [])
+            v = p.red.red.valvulas[0]
+            q = v.caudal_lh / 1000
+            self.assertAlmostEqual(v.perdida_m, 1.0 + 0.05 * q ** 2 + 0.3, places=6)
+            catalogo = motor.catalogo()
+            self.assertEqual([x["nombre"] for x in catalogo["valvulas"]], [valvula.nombre])
+            self.assertEqual(catalogo["cintas"][0]["presion_entrada_m"], 10.0)
+            datos["goteo"]["modelo_valvula"] = "no existe"
+            with self.assertRaisesRegex(ValueError, "La válvula «no existe» no está"):
+                motor.disenar_proyecto(datos)
+
+    def test_cintas_genericas_sin_base(self):
+        from riegolibre.nucleo.base_datos import con_base_proyecto
+        with con_base_proyecto(None):
+            cintas = motor.catalogo()["cintas"]
+            self.assertGreaterEqual(len(cintas), 3)
+            for c in cintas:  # el caudal nominal es el de q = k·h^x a la presión de entrada
+                h, k, x = c["presion_entrada_m"], c["k_emisor"], c["exponente_emisor"]
+                q = k if c["autocompensado"] else k * h ** x
+                self.assertAlmostEqual(c["caudal_lh"], round(q, 3))
+            p = motor.disenar_proyecto({"goteo": {"cinta": cintas[2]["nombre"], "separacion_hileras_m": 3.0},
+                                        "lotes": [{"nombre": "A", "contorno": rectangulo(0, 0, 60, 30)}]})
+            self.assertTrue(p.resumen()["subunidades"][0]["cumple"], p.resumen()["subunidades"][0]["motivos"])
+
     def test_nombre_ambiguo(self):
         with self.assertRaisesRegex(ValueError, "ambiguo"):
             motor.disenar_proyecto({"goteo": dict(GOTEO, emisor="autocompensado"),

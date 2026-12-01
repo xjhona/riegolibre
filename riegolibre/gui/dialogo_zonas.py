@@ -23,6 +23,7 @@ from ..integracion.bloque_mapa import (DIMENSIONADO_VELOCIDAD, PERMITIDA_MAX, PE
                                        quitar_vista_previa, recalcular_lote, resumen_resultado)
 from ..integracion.lotes import CAMPO_NOMBRE, capas_de_lotes, guardar_parametros, parametros_guardados
 from ..nucleo import PresionInsuficiente, cargar_catalogo_emisores, cargar_catalogo_tuberias
+from ..nucleo.base_datos import cinta_con_presion, cintas_disponibles
 from ..nucleo.subunidad import limites_presion_emisor
 from ..nucleo.tuberias import clave_economica
 from .comunes import html_avisos, spin_diametros_por_rama
@@ -187,6 +188,14 @@ class DialogoZonas(QDialog):
     def _emisor(self, nombre):
         return next((e for e in self.emisores if e.nombre == nombre), None)
 
+    def emisor_del_lote(self, v):
+        """El emisor del bloque de un lote: el de su cinta (con la presión de entrada del bloque) o, en los lotes
+        de antes, el emisor suelto por su nombre."""
+        cinta = cintas_disponibles().get(v.get("cinta") or "")
+        if cinta is not None:
+            return cinta_con_presion(cinta, v.get("presion_entrada_cinta_m")).emisor()
+        return self._emisor(v.get("emisor"))
+
     def llenar(self):
         """Una fila por lote, ordenadas por nombre; las de lotes sin diseñar quedan en gris."""
         self.tabla.setRowCount(0)
@@ -241,7 +250,7 @@ class DialogoZonas(QDialog):
         procesar.setFlags(procesar.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         procesar.setCheckState(Qt.CheckState.Checked)
         self._item(fila, C_VALVULA_DESEADA, _texto(v.get("presion_conocida_m")), editable=True)
-        emisor = self._emisor(v.get("emisor"))
+        emisor = self.emisor_del_lote(v)
         base_min, base_max = limites_presion_emisor(emisor) if emisor else (None, None)
         for columna, clave, base in ((C_PERMITIDA_MIN, PERMITIDA_MIN, base_min),
                                      (C_PERMITIDA_MAX, PERMITIDA_MAX, base_max)):

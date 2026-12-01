@@ -210,6 +210,69 @@ class PruebasLotesYBloque(unittest.TestCase):
         self.assertEqual(parametros_guardados(hija)["separacion_m"], 2.0)
         self.assertAlmostEqual(hija["area_ha"], 43 * 40 / 10000, places=3)
 
+    def test_cinta_y_modelo_de_valvula(self):
+        """Como el bloque de cinta: una sola lista de cintas (sin emisor y tubería por separado); el espaciamiento
+        es el de la cinta, la presión de entrada se puede cambiar, y el modelo de la válvula queda en su capa y
+        la red lo usa (H = K·Q^n + C)."""
+        from riegolibre.gui import dialogo_bloque
+        from riegolibre.integracion.lotes import parametros_guardados
+        from riegolibre.integracion.red_mapa import leer_valvulas
+        from riegolibre.nucleo.base_datos import BaseDatos, Cinta, ElementoHidraulico, con_base_proyecto
+        cinta = Cinta("Cinta prueba 1.0 L/h c/0.25 m", diametro_interior_mm=16.0, k_emisor=0.316,
+                      exponente_emisor=0.5, espaciamiento_m=0.25, presion_entrada_m=10.0)
+        valvula = ElementoHidraulico('VAL. prueba 2"', k=0.02, n=2.0, c=0.5, caudal_max_m3h=30)
+        _, capa = self._importar("cinta.gpkg")
+        lote = next(e for e in capa.getFeatures() if e["nombre"] == "Lote 1")
+        clase = dialogo_bloque.DialogoBloque
+        with con_base_proyecto(BaseDatos(cintas=[cinta], valvulas=[valvula])), \
+                mock.patch.object(dialogo_bloque.QMessageBox, "warning", side_effect=_fallar), \
+                mock.patch.object(clase, "_leer_ultimos", return_value={}), \
+                mock.patch.object(clase, "_guardar_ultimos"):
+            dialogo = clase(None)
+            g = dialogo.grupo_laterales
+            self.assertFalse(hasattr(g, "combo_emisor"))
+            self.assertEqual(g.cinta_base(), cinta)
+            self.assertEqual(g.espaciamiento(), 0.25)
+            self.assertEqual(g.spin_presion.value(), 10.0)
+            self.assertIn("399.7 L/h por 100 m", g.etiqueta_cinta.text())  # 0.316·√10 / 0.25 · 100
+            g.check_presion.setChecked(False)
+            g.spin_presion.setValue(8.0)
+            self.assertAlmostEqual(g.emisor().caudal_nominal_lh, 0.316 * 8 ** 0.5, places=6)
+            dialogo.combo_modelo_valvula.setCurrentIndex(dialogo.combo_modelo_valvula.findData(valvula.nombre))
+            dialogo.spin_separacion.setValue(2.0)
+            dialogo.radio_usuario.setChecked(True)
+            dialogo.spin_azimut.setValue(90.0)
+            dialogo.abrir_lote(capa, lote)
+            dialogo.edit_nombre.setText("C1")
+            dialogo.aplicar()
+            self.assertIn("calculado", dialogo.texto.toPlainText())
+            datos = parametros_guardados(capa.getFeature(lote.id()))
+            self.assertEqual((datos["cinta"], datos["presion_entrada_cinta_m"], datos["espaciamiento_m"],
+                              datos["modelo_valvula"]), (cinta.nombre, 8.0, 0.25, valvula.nombre))
+            capa_valvula = QgsProject.instance().mapLayersByName("Válvula · C1")[0]
+            self.assertEqual(next(capa_valvula.getFeatures())["modelo"], valvula.nombre)
+            v = leer_valvulas([capa_valvula], capa_valvula.crs())[0]
+            self.assertEqual(v.elemento, valvula)
+
+            # Otra ventana recupera la cinta, la presión y el modelo
+            otra = clase(None)
+            otra.abrir_lote(capa, capa.getFeature(lote.id()))
+            self.assertEqual(otra.grupo_laterales.cinta_base(), cinta)
+            self.assertEqual(otra.grupo_laterales.presion_propia(), 8.0)
+            self.assertEqual(otra.combo_modelo_valvula.currentData(), valvula.nombre)
+
+        # Un lote de antes, con emisor y tubería sueltos (catálogo genérico), se conserva mientras no se elija
+        # una cinta
+        with con_base_proyecto(None), mock.patch.object(clase, "_leer_ultimos", return_value={}):
+            antes = clase(None)
+            tuberia, emisor = antes.tuberias_lateral[0], antes.emisores[0]
+            antes.poner_valores({"tuberia": tuberia.nombre, "emisor": emisor.nombre, "espaciamiento_m": 0.4})
+            self.assertIsNone(antes.grupo_laterales.cinta_base())
+            self.assertIn(emisor.nombre, antes.grupo_laterales.etiqueta_aviso.text())
+            v = antes.valores()
+            self.assertEqual((v["cinta"], v["tuberia"], v["emisor"], v["espaciamiento_m"]),
+                             (None, tuberia.nombre, emisor.nombre, 0.4))
+
     def test_diametros_por_velocidad(self):
         from riegolibre.gui import dialogo_bloque
         from riegolibre.gui.dialogo_diametros import DialogoDiametros
@@ -666,7 +729,7 @@ class PruebasLotesYBloque(unittest.TestCase):
             real = float(t.item(b, C_VALVULA_REAL).text())
             self.assertAlmostEqual(real, guardado["resultado"]["presion_valvula_m"])
             # La mínima permitida viene de la base de datos (gris) y no cuenta como cambio
-            emisor = zonas._emisor(guardado["emisor"])
+            emisor = zonas.emisor_del_lote(guardado)
             if emisor.presion_min_m is not None:
                 self.assertEqual(float(t.item(b, C_PERMITIDA_MIN).text()), emisor.presion_min_m)
             self.assertIsNone(zonas.cambios(b)["presion_permitida_min_m"])

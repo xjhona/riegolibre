@@ -1,0 +1,61 @@
+{
+  "_nota": "Cintas y mangueras con gotero integrado genéricas, de referencia, para cuando no hay base de datos. Reemplácelas por las del fabricante (Base de datos → Laterales con gotero).",
+  "cintas": [
+    {
+      "nombre": "Cinta 16 mm 1.0 L/h c/0.20 m (genérica)",
+      "diametro_interior_mm": 16.0,
+      "diametro_nominal_mm": 16.0,
+      "k_emisor": 0.316,
+      "exponente_emisor": 0.5,
+      "espaciamiento_m": 0.2,
+      "presion_nominal_m": 10.0,
+      "longitud_equivalente_m": 0.05,
+      "cv": 0.03,
+      "presion_entrada_m": 10.0,
+      "presion_min_m": 4.0,
+      "presion_max_m": 10.0
+    },
+    {
+      "nombre": "Manguera con gotero 16 mm 2.0 L/h c/0.50 m (genérica)",
+      "diametro_interior_mm": 13.7,
+      "diametro_nominal_mm": 16.0,
+      "k_emisor": 0.632,
+      "exponente_emisor": 0.5,
+      "espaciamiento_m": 0.5,
+      "presion_nominal_m": 25.0,
+      "longitud_equivalente_m": 0.3,
+      "cv": 0.03,
+      "presion_entrada_m": 10.0,
+      "presion_min_m": 5.0,
+      "presion_max_m": 25.0
+    },
+    {
+      "nombre": "Manguera con gotero autocompensado 16 mm 1.6 L/h c/0.30 m (genérica)",
+      "diametro_interior_mm": 13.7,
+      "diametro_nominal_mm": 16.0,
+      "k_emisor": 1.6,
+      "exponente_emisor": 0.0,
+      "espaciamiento_m": 0.3,
+      "presion_nominal_m": 30.0,
+      "longitud_equivalente_m": 0.3,
+      "cv": 0.03,
+      "presion_entrada_m": 15.0,
+      "presion_min_compensacion_m": 7.0,
+      "presion_max_m": 30.0
+    },
+    {
+      "nombre": "Manguera con gotero autocompensado 20 mm 2.2 L/h c/0.60 m (genérica)",
+      "diametro_interior_mm": 17.4,
+      "diametro_nominal_mm": 20.0,
+      "k_emisor": 2.2,
+      "exponente_emisor": 0.0,
+      "espaciamiento_m": 0.6,
+      "presion_nominal_m": 35.0,
+      "longitud_equivalente_m": 0.3,
+      "cv": 0.03,
+      "presion_entrada_m": 15.0,
+      "presion_min_compensacion_m": 7.0,
+      "presion_max_m": 35.0
+    }
+  ]
+}

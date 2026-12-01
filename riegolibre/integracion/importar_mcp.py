@@ -29,12 +29,13 @@ from ..nucleo.tuberias import clave_economica
 # `RED_POR_OMISION` de `mcp_riegolibre/motor.py` (el complemento se instala sin esa carpeta; una prueba
 # comprueba que coinciden).
 GOTEO_POR_OMISION = {
-    "emisor": None, "tuberia_lateral": None, "cinta": None, "espaciamiento_emisores_m": None,
-    "primer_emisor_m": None, "separacion_hileras_m": None, "laterales_por_hilera": 1,
+    "cinta": None, "presion_entrada_m": None, "emisor": None, "tuberia_lateral": None,
+    "espaciamiento_emisores_m": None, "primer_emisor_m": None, "separacion_hileras_m": None, "laterales_por_hilera": 1,
     "separacion_en_hilera_m": 1.0, "cabecera_m": 0.5, "costados_m": None, "azimut_laterales_deg": None,
     "portalateral": "inicio", "distancia_portalateral_m": 0.0, "valvula": "auto", "porcentaje_valvula": 50.0,
-    "variacion_caudal_max_pct": 10.0, "velocidad_max_portalateral_ms": 1.5, "presion_entrada_max_m": None,
-    "diametros_max_portalateral": 2, "tuberia_portalateral": None, "metodo": "darcy", "subdivision": None,
+    "modelo_valvula": None, "variacion_caudal_max_pct": 10.0, "velocidad_max_portalateral_ms": 1.5,
+    "presion_entrada_max_m": None, "diametros_max_portalateral": 2, "tuberia_portalateral": None,
+    "metodo": "darcy", "subdivision": None,
 }
 RED_POR_OMISION = {
     "matriz": None, "largo_max_conector_m": 100.0, "tolerancia_m": 0.5, "turnos": 1, "velocidad_max_ms": 1.5,
@@ -225,7 +226,7 @@ def valores_del_bloque(c: dict, catalogos: Catalogos, cinta: Optional[Cinta] = N
             raise ValueError("Falta la cinta del diseño.")
         tuberia = buscar(catalogos.tuberias_lateral, cinta.nombre, "La cinta")
         emisor = buscar(catalogos.emisores, cinta.nombre, "La cinta")
-        espaciamiento = float(c["espaciamiento_emisores_m"] or cinta.espaciamiento_m)
+        espaciamiento = float(cinta.espaciamiento_m)  # el de la cinta, como en el bloque de goteo
     else:
         if not c.get("emisor") or not c.get("tuberia_lateral"):
             raise ValueError("Falta «emisor» y «tuberia_lateral» (o una «cinta») en «goteo».")
@@ -243,6 +244,7 @@ def valores_del_bloque(c: dict, catalogos: Catalogos, cinta: Optional[Cinta] = N
     automatica = c.get("azimut_laterales_deg") is None
     presion_max = c.get("presion_entrada_max_m")
     return {
+        "cinta": cinta.nombre if c.get("cinta") else None, "presion_entrada_cinta_m": c.get("presion_entrada_m"),
         "tuberia": tuberia.nombre, "emisor": emisor.nombre, "espaciamiento_m": espaciamiento,
         "primer_emisor_m": float(c["primer_emisor_m"] if c.get("primer_emisor_m") is not None
                                  else espaciamiento / 2),
@@ -258,6 +260,7 @@ def valores_del_bloque(c: dict, catalogos: Catalogos, cinta: Optional[Cinta] = N
         "dimensionado": DIMENSIONADO_COSTO, "serie": None, "diametros_velocidad": 0, "tramo_min_m": 6.0,
         "ajustar_variacion": True, "dem": None, "fuente": None,
         "valvula": c["valvula"], "porcentaje_valvula": float(c["porcentaje_valvula"]),
+        "modelo_valvula": c.get("modelo_valvula"),
         "prolongacion_extremo_m": 0.0, "prolongacion_valvula_m": 0.0, "ramal_valvula_m": 0.0,
         "punto_valvula": None, "puntos_portalateral": None, "presion_conocida_m": None, "metodo": c["metodo"],
         "variacion_caudal_pct": float(c["variacion_caudal_max_pct"]),

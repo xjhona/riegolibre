@@ -416,8 +416,17 @@ def config_de(v: dict, tuberias_lateral, emisores, tuberias_portalateral, capa_d
     from ..nucleo import CriteriosDiseno
     from ..nucleo.diametros_velocidad import CriterioVelocidad
     from .calculo_subunidad import ConfigCalculo
-    tuberia = _por_nombre(tuberias_lateral, v["tuberia"], "La tubería lateral")
-    emisor = _por_nombre(emisores, v["emisor"], "El emisor")
+    from ..nucleo.base_datos import cinta_con_presion, cintas_disponibles
+    cinta = cintas_disponibles().get(v.get("cinta") or "")
+    if cinta is not None:  # la cinta pone el emisor, la tubería y el espaciamiento («Tape»)
+        cinta = cinta_con_presion(cinta, v.get("presion_entrada_cinta_m"))
+        tuberia, emisor, espaciamiento = cinta.tuberia(), cinta.emisor(), cinta.espaciamiento_m
+    else:  # lotes de antes, o una cinta que solo está en el diseño importado
+        if not v.get("tuberia") or not v.get("emisor"):
+            raise ValueError("Elija la cinta del bloque.")
+        tuberia = _por_nombre(tuberias_lateral, v["tuberia"], "La tubería lateral")
+        emisor = _por_nombre(emisores, v["emisor"], "El emisor")
+        espaciamiento = float(v["espaciamiento_m"])
     criterios = CriteriosDiseno(
         variacion_caudal_max=float(v.get("variacion_caudal_pct", 10.0)) / 100,
         velocidad_max_ms=float(v.get("velocidad_max_ms", 1.5)),
@@ -430,11 +439,11 @@ def config_de(v: dict, tuberias_lateral, emisores, tuberias_portalateral, capa_d
     elif v.get("tuberia_portalateral"):
         fija = _por_nombre(tuberias_portalateral, v["tuberia_portalateral"], "La tubería del portalateral")
     return ConfigCalculo(
-        tuberia_lateral=tuberia, emisor=emisor, espaciamiento_m=float(v["espaciamiento_m"]),
+        tuberia_lateral=tuberia, emisor=emisor, espaciamiento_m=espaciamiento,
         primer_emisor_m=float(v["primer_emisor_m"]), metodo=v.get("metodo", "darcy"),
         tuberias_portalateral=tubos, criterios=criterios, capa_dem=capa_dem, tuberia_portalateral=fija,
         presion_conocida=v.get("presion_conocida_m"), diametros_max=int(v.get("diametros_max", 1)),
-        velocidad=velocidad)
+        velocidad=velocidad, modelo_valvula=v.get("modelo_valvula"))
 
 
 def metros_por_tuberia(diseno) -> dict:

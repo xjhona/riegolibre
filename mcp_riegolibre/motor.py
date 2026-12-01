@@ -36,7 +36,8 @@ from riegolibre.nucleo import (ConexionLateral, CriteriosDiseno, CriteriosRed, D
                                cargar_catalogo_tuberias, dimensionar_red, disenar_subunidad, longitud_maxima,
                                memoria_html, punto_bomba, resumen_red, resumen_subunidad,
                                subunidad_desde_conexiones)
-from riegolibre.nucleo.base_datos import Cinta, cintas_activas  # noqa: E402
+from riegolibre.nucleo.base_datos import (Cinta, cinta_con_presion, cintas_disponibles,  # noqa: E402
+                                          valvulas_activas)
 from riegolibre.nucleo.bloque import Bloque, ParametrosBloque, distancia_sobre_polilinea, trazar_bloque  # noqa: E402
 from riegolibre.nucleo.conector_valvulas import conectar_valvulas, punto_mas_cercano  # noqa: E402
 from riegolibre.nucleo.memoria import descripcion_telescopico  # noqa: E402
@@ -52,10 +53,14 @@ TOLERANCIA_CONEXION_M = 0.05
 
 # Valores por omisión del goteo (todos se pueden cambiar en «goteo» o en cada lote)
 GOTEO_POR_OMISION = {
+    # El lateral es una cinta («Tape» del bloque de goteo): nombre en la base de datos, o sus datos (dict de
+    # Cinta). Su espaciamiento entre emisores es el de la cinta.
+    "cinta": None,
+    "presion_entrada_m": None,  # presión de entrada de diseño de la cinta; None: la de la cinta
+    # Forma antigua (proyectos anteriores y diseños del servidor MCP): emisor suelto y manguera
     "emisor": None,  # nombre (o parte del nombre) de un emisor del catálogo
     "tuberia_lateral": None,  # nombre (o parte) de la manguera del lateral
-    "cinta": None,  # o un lateral con gotero integrado: nombre en la base de datos, o sus datos (dict de Cinta)
-    "espaciamiento_emisores_m": None,  # obligatorio salvo con «cinta»
+    "espaciamiento_emisores_m": None,  # obligatorio con «emisor»; con «cinta» no se usa
     "primer_emisor_m": None,  # por omisión, medio espaciamiento
     "separacion_hileras_m": None,  # obligatorio
     "laterales_por_hilera": 1,
@@ -67,6 +72,7 @@ GOTEO_POR_OMISION = {
     "distancia_portalateral_m": 0.0,
     "valvula": "auto",  # auto, alto, bajo, inicio, final, centro, porcentaje
     "porcentaje_valvula": 50.0,
+    "modelo_valvula": None,  # válvula de la base de datos (H = K·Q^n + C); None: solo la pérdida fija de la red
     "variacion_caudal_max_pct": 10.0,
     "velocidad_max_portalateral_ms": 1.5,
     "presion_entrada_max_m": None,
@@ -378,7 +384,7 @@ def catalogo() -> dict:
         return [{"nombre": t.nombre, "material": t.material, "dn_mm": t.diametro_nominal_mm,
                  "di_mm": t.diametro_interior_mm, "pn_m": t.presion_nominal_m}
                 for t in cargar_catalogo_tuberias(uso=uso)]
-    cintas = cintas_activas()
+    cintas = cintas_disponibles()
     return {
         "emisores": [{"nombre": e.nombre, "caudal_lh": e.caudal_nominal_lh, "autocompensado": e.autocompensado,
                       "exponente": e.exponente, "presion_nominal_m": e.presion_nominal_m,
@@ -389,7 +395,13 @@ def catalogo() -> dict:
         "tuberias_principal": tubos("principal"),
         "cintas": [{"nombre": c.nombre, "caudal_lh": round(c.caudal_nominal_lh, 3),
                     "espaciamiento_m": c.espaciamiento_m, "di_mm": c.diametro_interior_mm,
-                    "autocompensado": c.autocompensado} for c in cintas.values()],
+                    "dn_mm": c.diametro_nominal_mm, "autocompensado": c.autocompensado,
+                    "k_emisor": c.k_emisor, "exponente_emisor": c.exponente_emisor,
+                    "presion_entrada_m": c.presion_entrada_m, "presion_min_m": c.presion_min_m,
+                    "presion_max_m": c.presion_max_m, "presion_min_compensacion_m": c.presion_min_compensacion_m,
+                    "presion_admisible_m": c.presion_nominal_m} for c in cintas.values()],
+        "valvulas": [{"nombre": v.nombre, "caudal_min_m3h": v.caudal_min_m3h, "caudal_max_m3h": v.caudal_max_m3h}
+                     for v in valvulas_activas()],
         "valores_por_omision": {"goteo": GOTEO_POR_OMISION, "red": RED_POR_OMISION},
     }
 
@@ -459,7 +471,7 @@ def _config_goteo(goteo: dict, lote: dict) -> dict:
 def _cinta(dato) -> Cinta:
     """La cinta por nombre (base de datos) o definida en el proyecto con los campos de IRRICAD («Edit Tape»)."""
     if not isinstance(dato, dict):
-        return _buscar(list(cintas_activas().values()), dato, "La cinta")
+        return _buscar(list(cintas_disponibles().values()), dato, "La cinta")
     campos = set(Cinta.__dataclass_fields__)
     desconocidos = set(dato) - campos
     if desconocidos:
@@ -471,11 +483,19 @@ def _cinta(dato) -> Cinta:
         raise ValueError(f"«cinta» incompleta: {error}") from error
 
 
+def _modelo_valvula(nombre):
+    """La válvula de la base de datos elegida en el bloque (None: sin modelo, solo la pérdida fija)."""
+    if not nombre:
+        return None
+    return _buscar(valvulas_activas(), nombre, "La válvula")
+
+
 def _lateral_y_emisor(c: dict):
     if c["cinta"]:
-        cinta = _cinta(c["cinta"])
-        espaciamiento = float(c["espaciamiento_emisores_m"] or cinta.espaciamiento_m)
-        return cinta.tuberia(), cinta.emisor(), espaciamiento
+        # Como «Tape Irrigation Block»: el espaciamiento es el de la cinta y la presión de entrada de diseño, la
+        # del bloque (por omisión, la de la cinta)
+        cinta = cinta_con_presion(_cinta(c["cinta"]), c["presion_entrada_m"])
+        return cinta.tuberia(), cinta.emisor(), float(cinta.espaciamiento_m)
     if not c["emisor"] or not c["tuberia_lateral"]:
         raise ValueError("Indique «emisor» y «tuberia_lateral» (o una «cinta» de la base de datos).")
     if not c["espaciamiento_emisores_m"]:
@@ -556,6 +576,7 @@ def disenar_lote(lote: dict, goteo: dict, terreno: Terreno, fuente: Optional[Pun
     anillos = _anillos_de(lote)
     c = _config_goteo(goteo, lote)
     tuberia_lat, emisor, espaciamiento = _lateral_y_emisor(c)
+    _modelo_valvula(c["modelo_valvula"])  # que exista, para avisar en el lote
     primero = float(c["primer_emisor_m"] if c["primer_emisor_m"] is not None else espaciamiento / 2)
 
     pendiente = None
@@ -703,7 +724,8 @@ def disenar_red(subunidades: List[Subunidad], fuente: Punto, cfg: dict, terreno:
             capas[id_tramo] = "conector" if id_linea.startswith("C-") else "matriz"
     cotas = {f"N{i}": terreno.cota_o_cero(*p) for i, p in enumerate(puntos)}
     valvulas = [Valvula(s.nombre, nodo_valvula[s.nombre], s.caudal_lh, s.presion_valvula_m, s.turno,
-                        float(cfg["perdida_valvula_m"])) for s in subunidades]
+                        float(cfg["perdida_valvula_m"]), _modelo_valvula(s.config.get("modelo_valvula")))
+                for s in subunidades]
     red = Red(cotas, tramos, valvulas, nodo_fuente)
     criterios = CriteriosRed(velocidad_max_ms=float(cfg["velocidad_max_ms"]),
                              presion_min_m=float(cfg["presion_min_m"]),

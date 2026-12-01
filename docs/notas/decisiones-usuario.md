@@ -15,6 +15,10 @@ Fuente: sesiones de octubre de 2026. El usuario valida la hidráulica y prueba e
 - (2026-12-01) Cada proyecto lleva su propia base de datos de materiales (copia dentro del proyecto), elegida de una
   biblioteca de bases; la predeterminada es la de los proyectos nuevos. La base es un JSON propio de RiegoLibre.
 - El «Tape Irrigation Block» es «el corazón de IRRICAD». Un lote = una válvula; laterales por hilera (grupo).
+- (2026-12-01) El bloque de goteo pide UNA cinta («Tape»), no emisor y manguera por separado: el emisor, el
+  diámetro y el espaciamiento salen de la cinta de la base de datos (sin base, de `nucleo/datos/cintas.json`).
+  El bloque permite cambiar la presión de entrada («Inlet Pressure») y elegir el modelo de válvula. Los lotes de
+  antes con emisor suelto se conservan hasta que se elija una cinta; el motor del MCP aún acepta «emisor».
 - Se descartaron «Number of Laterals», «Even Flow» y la pestaña «Flushing».
 - Base de datos: solo importar el .mdb (no exportar), una sola base global, lector .mdb propio en Python.
   Las pestañas de aspersión (Outlets, Nozzles) y Pumps las dará el usuario después.

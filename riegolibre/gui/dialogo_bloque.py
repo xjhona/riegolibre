@@ -5,7 +5,8 @@
 
 Se abre con la herramienta de mapa «Bloque de goteo» (clic en un lote). Las pestañas son:
 
-- Laterales: cinta o lateral con gotero de la base de datos, hileras y dirección de los laterales.
+- Laterales: la cinta (lateral con gotero integrado) de la base de datos, hileras y dirección de los laterales.
+  El emisor, el diámetro y el espaciamiento son los de la cinta.
 - Bloque: cabecera y costados, portalateral, válvula, terreno y criterios de diseño.
 - Área: nombre del lote, intensidad máxima y lámina requerida.
 
@@ -35,7 +36,8 @@ from ..nucleo.tuberias import clave_economica
 from ..integracion.bloque_mapa import DIMENSIONADO_COSTO, DIMENSIONADO_VELOCIDAD
 from ..nucleo.diametros_velocidad import serie_por_defecto, series_de_tuberias
 from ..nucleo.memoria import descripcion_telescopico
-from .comunes import (ComboDiametros, ComboTuberiaPortalateral, GrupoCriterios, GrupoLaterales, html_avisos,
+from ..nucleo.base_datos import valvulas_activas
+from .comunes import (ComboDiametros, ComboTuberiaPortalateral, GrupoCinta, GrupoCriterios, html_avisos,
                       html_estado, html_tabla, spin, spin_diametros_por_rama)
 from .tema import aplicar_tema
 
@@ -165,7 +167,8 @@ class DialogoBloque(QDialog):
     def _pestana_laterales(self):
         pagina = QWidget()
         capa = QVBoxLayout(pagina)
-        self.grupo_laterales = GrupoLaterales(self.tuberias_lateral, self.emisores, "Cinta o lateral")
+        self.grupo_laterales = GrupoCinta()
+        self.grupo_laterales.combo_cinta.currentIndexChanged.connect(self._actualizar)
 
         hileras = QGroupBox("Hileras")
         formulario = QFormLayout(hileras)
@@ -308,6 +311,17 @@ class DialogoBloque(QDialog):
         self.combo_valvula.addItem("A un porcentaje del portalateral", VALV_PORCENTAJE)
         self.combo_valvula.addItem("Marcada en el mapa", VALV_PUNTO)
         self.combo_valvula.currentIndexChanged.connect(self._actualizar)
+        self.combo_modelo_valvula = QComboBox()
+        self.combo_modelo_valvula.addItem("Ninguno (solo la pérdida fija de la red)", None)
+        for modelo in valvulas_activas():
+            rango = ""
+            if modelo.caudal_max_m3h:
+                rango = f" ({modelo.caudal_min_m3h or 0:g}–{modelo.caudal_max_m3h:g} m³/h)"
+            self.combo_modelo_valvula.addItem(modelo.nombre + rango, modelo.nombre)
+        self.combo_modelo_valvula.setToolTip(
+            "Válvula de la base de datos (H = K·Q^n + C): su pérdida para el caudal de la subunidad se suma a la "
+            "pérdida fija de la red. Queda guardada en la capa de la válvula.")
+        formulario_valv.addRow("Modelo:", self.combo_modelo_valvula)
         formulario_valv.addRow("Posición:", self.combo_valvula)
         self.boton_valvula = QPushButton("Colocar la válvula en el mapa")
         self.boton_valvula.setToolTip("Haga clic donde va la válvula; queda en el "
@@ -389,9 +403,17 @@ class DialogoBloque(QDialog):
         """Parámetros de la ventana como diccionario (se guardan en el lote en JSON)."""
         g, c = self.grupo_laterales, self.grupo_criterios
         tuberia_porta = self.combo_tuberia_porta.tuberia()
+        cinta = g.cinta_base()
+        if cinta is not None:
+            tuberia = emisor = cinta.nombre
+        elif g.antiguo is not None:  # lote de antes con emisor y tubería sueltos
+            tuberia, emisor = g.antiguo[0].nombre, g.antiguo[1].nombre
+        else:
+            tuberia = emisor = None
         return {
-            "tuberia": g.tuberia().nombre, "emisor": g.emisor().nombre,
-            "espaciamiento_m": g.spin_espaciamiento.value(), "primer_emisor_m": g.spin_primer.value(),
+            "cinta": cinta.nombre if cinta is not None else None, "presion_entrada_cinta_m": g.presion_propia(),
+            "tuberia": tuberia, "emisor": emisor,
+            "espaciamiento_m": g.espaciamiento(), "primer_emisor_m": g.spin_primer.value(),
             "separacion_m": self.spin_separacion.value(), "laterales_por_hilera": self.spin_por_hilera.value(),
             "separacion_en_hilera_m": self.spin_en_hilera.value(),
             "direccion": DIRECCION_AUTO if self.radio_auto.isChecked() else DIRECCION_USUARIO,
@@ -406,6 +428,7 @@ class DialogoBloque(QDialog):
             "dem": self.combo_dem.currentLayer().id() if self.combo_dem.currentLayer() else None,
             "fuente": self.combo_fuente.currentLayer().id() if self.combo_fuente.currentLayer() else None,
             "valvula": self.combo_valvula.currentData(), "porcentaje_valvula": self.spin_porcentaje.value(),
+            "modelo_valvula": self.combo_modelo_valvula.currentData(),
             "prolongacion_extremo_m": self.spin_prolongacion_extremo.value(),
             "prolongacion_valvula_m": self.spin_prolongacion_valvula.value(),
             "ramal_valvula_m": self.spin_ramal_valvula.value(),
@@ -421,17 +444,23 @@ class DialogoBloque(QDialog):
         """Pone en la ventana los valores de un diccionario (los que falten quedan como están)."""
         g, c = self.grupo_laterales, self.grupo_criterios
 
-        def nombre_en(combo, lista, nombre):
-            for i, objeto in enumerate(lista):
-                if objeto.nombre == nombre:
-                    combo.setCurrentIndex(i)
-                    return
-
-        if "tuberia" in v:
-            nombre_en(g.combo_tuberia, g.tuberias, v["tuberia"])
-        if "emisor" in v and g.combo_emisor.isEnabled():
-            nombre_en(g.combo_emisor, g.emisores, v["emisor"])
-        for clave, control in (("espaciamiento_m", g.spin_espaciamiento), ("primer_emisor_m", g.spin_primer),
+        if "cinta" in v or "tuberia" in v:
+            nombres = {cinta.nombre for cinta in g.cintas}
+            # Lotes de antes: la cinta elegida como tubería, o un emisor suelto con su tubería
+            nombre = v.get("cinta") or (v.get("tuberia") if v.get("tuberia") in nombres else None)
+            antiguo = None
+            if not nombre:
+                tuberia = next((t for t in self.tuberias_lateral if t.nombre == v.get("tuberia")), None)
+                emisor = next((e for e in self.emisores if e.nombre == v.get("emisor")), None)
+                if tuberia is not None and emisor is not None:
+                    antiguo = (tuberia, emisor, float(v.get("espaciamiento_m") or 0.3))
+            g.poner(nombre, v.get("presion_entrada_cinta_m"), antiguo)
+        if "modelo_valvula" in v:
+            modelo = v["modelo_valvula"]
+            if modelo and self.combo_modelo_valvula.findData(modelo) < 0:
+                self.combo_modelo_valvula.addItem(f"{modelo} (no está en la base de datos)", modelo)
+            _elegir_por_dato(self.combo_modelo_valvula, modelo)
+        for clave, control in (("primer_emisor_m", g.spin_primer),
                                ("separacion_m", self.spin_separacion),
                                ("separacion_en_hilera_m", self.spin_en_hilera), ("azimut_deg", self.spin_azimut),
                                ("cabecera_m", self.spin_cabecera), ("costados_m", self.spin_costados),
@@ -519,7 +548,7 @@ class DialogoBloque(QDialog):
         g, c = self.grupo_laterales, self.grupo_criterios
         criterios = c.criterios()
         try:
-            largo = alcance_hidraulico(g.tuberia(), g.emisor(), g.spin_espaciamiento.value(), g.spin_primer.value(),
+            largo = alcance_hidraulico(g.tuberia(), g.emisor(), g.espaciamiento(), g.spin_primer.value(),
                                        criterios.variacion_caudal_max, c.metodo(),
                                        criterios.presion_entrada_max_m)(0.0)
         except (ValueError, PresionInsuficiente):
@@ -641,7 +670,7 @@ class DialogoBloque(QDialog):
             ("Hileras · laterales", f"{b.hileras} · {len(b.laterales)}"),
             ("Lateral más largo", f"{b.lateral_mas_largo_m:.1f} m"),
             ("Metros de lateral", f"{b.longitud_laterales_m:,.0f} m"),
-            ("Emisores (aprox.)", f"{int(round(b.longitud_laterales_m / g.spin_espaciamiento.value())):,}"),
+            ("Emisores (aprox.)", f"{int(round(b.longitud_laterales_m / g.espaciamiento())):,}"),
             ("Caudal del bloque", f"{caudal_m3h:.2f} m³/h ({b.caudal / 3600:.2f} L/s)"),
             ("Intensidad de aplicación", f"{intensidad:.2f} mm/h"),
             ("Portalateral", f"{b.longitud_portalateral_m:.1f} m"

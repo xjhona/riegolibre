@@ -3,11 +3,11 @@
 # RiegoLibre: software libre; ver los archivos LICENSE y NOTICE (autoría y condiciones adicionales).
 """Elementos de interfaz compartidos por las ventanas de RiegoLibre."""
 
-from qgis.PyQt.QtWidgets import (QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
+from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
                                  QHBoxLayout, QLabel, QRadioButton, QSpinBox)
 
 from ..nucleo import CriteriosDiseno
-from ..nucleo.base_datos import cintas_activas
+from ..nucleo.base_datos import cinta_con_presion, cintas_activas, cintas_disponibles
 
 try:
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -149,6 +149,134 @@ class GrupoLaterales(QGroupBox):
 
     def emisor(self):
         return self.emisores[self.combo_emisor.currentIndex()]
+
+
+class GrupoCinta(QGroupBox):
+    """La cinta (lateral con gotero integrado) de un bloque de goteo, como «Tape» del bloque de cinta.
+
+    Una sola lista con las cintas de la base de datos (o las genéricas si no hay base): el emisor, el diámetro y
+    el espaciamiento son los de la cinta y se muestran en solo lectura. La presión de entrada de diseño es la de
+    la cinta salvo que se cambie. Los lotes de antes, con emisor y tubería sueltos, se conservan como estaban
+    mientras no se elija una cinta (`antiguo`).
+    """
+
+    def __init__(self, titulo="Cinta"):
+        super().__init__(titulo)
+        self.cintas = list(cintas_disponibles().values())
+        self.antiguo = None  # (tubería, emisor, espaciamiento) de un lote de antes
+        self.formulario = QFormLayout(self)
+        self.combo_cinta = combo()
+        for c in self.cintas:
+            self.combo_cinta.addItem(c.nombre)
+        self.combo_cinta.setPlaceholderText("Elija una cinta")
+        self.formulario.addRow("Cinta:", self.combo_cinta)
+        self.etiqueta_cinta = QLabel()
+        self.etiqueta_cinta.setWordWrap(True)
+        self.formulario.addRow(self.etiqueta_cinta)
+        self.etiqueta_aviso = QLabel()
+        self.etiqueta_aviso.setWordWrap(True)
+        self.formulario.addRow(self.etiqueta_aviso)
+        if not self.cintas:
+            self.etiqueta_aviso.setText("La base de datos no tiene cintas: agréguelas en la base de datos de "
+                                        "materiales (pestaña «Laterales con gotero»).")
+
+        self.spin_presion = spin(0.5, 100, 10.0, 0.5, decimales=1, sufijo="m")
+        self.spin_presion.setToolTip("Presión de entrada de diseño de los laterales: con ella se fija el caudal "
+                                     "nominal de los emisores no autocompensados.")
+        self.check_presion = QCheckBox("la de la cinta")
+        self.check_presion.setChecked(True)
+        fila = QHBoxLayout()
+        fila.addWidget(self.spin_presion, 1)
+        fila.addWidget(self.check_presion)
+        self.formulario.addRow("Presión de entrada:", fila)
+        self.spin_primer = spin(0.0, 10, 0.15, 0.05, sufijo="m")
+        self.formulario.addRow("Distancia al primer emisor:", self.spin_primer)
+
+        self.combo_cinta.currentIndexChanged.connect(self._actualizar)
+        self.check_presion.toggled.connect(self._actualizar)
+        self.spin_presion.valueChanged.connect(self._mostrar)
+        self._actualizar()
+
+    def cinta_base(self):
+        """La cinta elegida, tal como está en la base de datos (None si no hay)."""
+        i = self.combo_cinta.currentIndex()
+        return self.cintas[i] if 0 <= i < len(self.cintas) else None
+
+    def presion_propia(self):
+        """La presión de entrada escrita en el bloque, o None si es la de la cinta."""
+        return None if self.check_presion.isChecked() else self.spin_presion.value()
+
+    def cinta(self):
+        """La cinta elegida con la presión de entrada del bloque (None si no hay)."""
+        cinta = self.cinta_base()
+        return None if cinta is None else cinta_con_presion(cinta, self.presion_propia())
+
+    def tuberia(self):
+        cinta = self.cinta()
+        if cinta is None:
+            if self.antiguo is None:
+                raise ValueError("Elija una cinta.")
+            return self.antiguo[0]
+        return cinta.tuberia()
+
+    def emisor(self):
+        cinta = self.cinta()
+        if cinta is None:
+            if self.antiguo is None:
+                raise ValueError("Elija una cinta.")
+            return self.antiguo[1]
+        return cinta.emisor()
+
+    def espaciamiento(self):
+        cinta = self.cinta_base()
+        if cinta is None:
+            return self.antiguo[2] if self.antiguo is not None else 0.3
+        return cinta.espaciamiento_m
+
+    def poner(self, nombre_cinta, presion=None, antiguo=None):
+        """Elige la cinta por su nombre; sin cinta, `antiguo` = (tubería, emisor, espaciamiento) de un lote de
+        antes, que se conserva hasta que se elija una."""
+        indice = next((i for i, c in enumerate(self.cintas) if c.nombre == nombre_cinta), -1)
+        self.antiguo = antiguo if indice < 0 else None
+        if indice < 0 and nombre_cinta:
+            self.etiqueta_aviso.setText(f"La cinta «{nombre_cinta}» no está en la base de datos: elija otra.")
+        elif self.antiguo is not None:
+            t, e, s = self.antiguo
+            self.etiqueta_aviso.setText(f"Este lote usa el emisor suelto «{e.nombre}» con la tubería "
+                                        f"«{t.nombre}», cada {s:g} m. Se conserva mientras no elija una cinta.")
+        self.check_presion.setChecked(presion is None)
+        if presion is not None:
+            self.spin_presion.setValue(float(presion))
+        if indice < 0 and (self.antiguo is not None or nombre_cinta):
+            self.combo_cinta.setCurrentIndex(-1)
+        elif indice >= 0:
+            self.combo_cinta.setCurrentIndex(indice)
+        self._actualizar()
+
+    def _actualizar(self):
+        cinta = self.cinta_base()
+        if cinta is not None:
+            self.antiguo = None
+            if self.check_presion.isChecked():
+                self.spin_presion.blockSignals(True)
+                self.spin_presion.setValue(cinta.presion_entrada_m)
+                self.spin_presion.blockSignals(False)
+        self.spin_presion.setEnabled(cinta is not None and not self.check_presion.isChecked())
+        self.check_presion.setEnabled(cinta is not None)
+        self.etiqueta_aviso.setVisible(cinta is None and bool(self.etiqueta_aviso.text()))
+        self._mostrar()
+
+    def _mostrar(self):
+        cinta = self.cinta()
+        if cinta is None:
+            self.etiqueta_cinta.setText("")
+            return
+        e = cinta.emisor()
+        texto = (f"{descripcion_emisor(e)}<br>Cada {cinta.espaciamiento_m:g} m · DI {cinta.diametro_interior_mm:g} mm"
+                 f" · {cinta.caudal_por_metro_lhm * 100:.1f} L/h por 100 m")
+        if cinta.presion_nominal_m:
+            texto += f" · presión admisible {cinta.presion_nominal_m:g} m"
+        self.etiqueta_cinta.setText(texto)
 
 
 class ComboTuberiaPortalateral(QComboBox):

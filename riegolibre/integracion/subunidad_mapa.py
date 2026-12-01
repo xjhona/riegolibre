@@ -259,12 +259,12 @@ def _capa(tipo_geometria, campos, nombre, crs):
 
 
 def capas_resultado(diseno, modelo, portalateral, distancia_entrada_m, crs, nombre, conexiones=(),
-                    punto_valvula=None):
+                    punto_valvula=None, modelo_valvula=None):
     """Crea las capas de resultado: válvula, tramos del portalateral y laterales (y, si hay, conexiones).
 
     `conexiones`: tramos [(tipo, [(x, y), …])] que solo se dibujan y entran en el metrado, con la tubería del
     portalateral en el punto donde conectan. `punto_valvula`: dónde se dibuja la válvula si no está sobre el
-    portalateral (la válvula con ramal).
+    portalateral (la válvula con ramal). `modelo_valvula`: nombre de la válvula en la base de datos.
     """
     r = diseno.resultado
     tuberia = diseno.tuberia
@@ -286,7 +286,8 @@ def capas_resultado(diseno, modelo, portalateral, distancia_entrada_m, crs, nomb
         f"Portalateral · {nombre}", crs)
     valvula = _capa(
         "Point",
-        "field=presion:double&field=caudal_lh:double&field=caudal_ls:double&field=tuberia:string(80)",
+        "field=presion:double&field=caudal_lh:double&field=caudal_ls:double&field=tuberia:string(80)"
+        "&field=modelo:string(120)",
         f"Válvula · {nombre}", crs)
 
     entidades_lat, entidades_tramo = [], []
@@ -356,7 +357,7 @@ def capas_resultado(diseno, modelo, portalateral, distancia_entrada_m, crs, nomb
     punto.setGeometry(portalateral.interpolate(distancia_entrada_m) if punto_valvula is None
                       else QgsGeometry.fromPointXY(QgsPointXY(*punto_valvula)))
     punto.setAttributes([round(r.presion_entrada_m, 3), round(r.caudal_total_lh, 1),
-                         round(r.caudal_total_lh / 3600, 3), tuberia.nombre])
+                         round(r.caudal_total_lh / 3600, 3), tuberia.nombre, modelo_valvula or ""])
 
     for capa, entidades in ((laterales, entidades_lat), (tramos, entidades_tramo), (valvula, [punto])):
         capa.dataProvider().addFeatures(entidades)

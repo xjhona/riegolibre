@@ -42,6 +42,7 @@ class ConfigCalculo:
     # Solo se dibujan y se cuentan en el metrado: [(tipo, [(x, y), …])] y el punto de la válvula con ramal
     conexiones: Sequence = ()
     punto_valvula: Optional[tuple] = None
+    modelo_valvula: Optional[str] = None  # válvula de la base de datos; queda en la capa de la válvula
 
 
 @dataclass
@@ -114,7 +115,8 @@ def calcular_subunidad(nombre, crs, portalateral, bloque, laterales_mapa, config
     descartados = {id(lat) for lat in modelo.descartados}
     longitudes = [lat.longitud_m for lat in laterales_mapa if id(lat) not in descartados]
     capas = mapa.capas_resultado(diseno, modelo, portalateral, entrada, crs, nombre,
-                                 conexiones=config.conexiones, punto_valvula=config.punto_valvula)
+                                 conexiones=config.conexiones, punto_valvula=config.punto_valvula,
+                                 modelo_valvula=config.modelo_valvula)
     guardar_configuracion_laterales(capas[2], config)
     guardar_resumen(capas[0], resumen_subunidad(
         nombre, diseno, config.criterios, metodo, area, longitudes, config.presion_conocida, avisos))

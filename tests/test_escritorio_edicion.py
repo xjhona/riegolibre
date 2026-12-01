@@ -534,6 +534,35 @@ class PruebasVentanaEdicion(unittest.TestCase):
         self.assertEqual(len(v.proyecto.matriz), 3)
         self.assertEqual(len(edicion.nodos_matriz(v.proyecto.datos)), 4)
 
+    def test_bloque_de_goteo_con_cinta(self):
+        """Como el bloque de cinta: una sola lista de cintas; el espaciamiento es el de la cinta, la presión de
+        entrada sale de ella (o se cambia) y se elige el modelo de la válvula de la base de datos."""
+        from riegolibre.nucleo.base_datos import BaseDatos, Cinta, ElementoHidraulico, con_base_proyecto
+        from riegolibre_escritorio import dialogo_bloque
+        cinta = Cinta("SUPERTIF prueba 1.6 L/h c/0.55 m", diametro_interior_mm=13.7, k_emisor=3.296,
+                      exponente_emisor=0.0, espaciamiento_m=0.55, presion_entrada_m=15.0, presion_nominal_m=30.0)
+        base = BaseDatos(cintas=[cinta], valvulas=[ElementoHidraulico("VAL. prueba 2\"", k=0.01, caudal_max_m3h=25)])
+        with con_base_proyecto(base):
+            catalogo = motor.catalogo()
+        datos = edicion.agregar_lote(self.v.proyecto.datos, rectangulo(0, 0, 60, 30))
+        datos["goteo"] = {}  # proyecto nuevo: sin emisor ni cinta
+        cuadro = dialogo_bloque.DialogoBloque(datos, 0, catalogo=catalogo)
+        self.assertFalse(hasattr(cuadro, "combo_emisor"))  # ya no hay emisor y manguera por separado
+        self.assertEqual(cuadro.combo_cinta.currentData(), cinta.nombre)
+        self.assertEqual(cuadro.caja_presion.value(), 15.0)
+        self.assertFalse(cuadro.caja_presion.isEnabled())
+        self.assertIn("599.3 L/h por 100 m", cuadro.etiqueta_cinta.text())  # 3.296 / 0.55 · 100
+        valores = cuadro.valores_goteo()
+        self.assertEqual((valores["cinta"], valores["emisor"], valores["espaciamiento_emisores_m"],
+                          valores["presion_entrada_m"], valores["modelo_valvula"]),
+                         (cinta.nombre, None, None, None, None))
+        cuadro.casilla_presion.setChecked(False)
+        cuadro.caja_presion.setValue(12.0)
+        cuadro.combo_modelo.setCurrentIndex(cuadro.combo_modelo.findData('VAL. prueba 2"'))
+        self.assertIn("0–25 m³/h", cuadro.combo_modelo.currentText())
+        valores = cuadro.valores_goteo()
+        self.assertEqual((valores["presion_entrada_m"], valores["modelo_valvula"]), (12.0, 'VAL. prueba 2"'))
+
     def test_bloque_de_goteo_por_lote_y_turnos(self):
         from PySide6.QtWidgets import QDialog
         from riegolibre_escritorio import dialogo_bloque
@@ -545,7 +574,10 @@ class PruebasVentanaEdicion(unittest.TestCase):
         v.aplicar(datos, "Dos lotes")
 
         cuadro = dialogo_bloque.DialogoBloque(v.proyecto.datos, 1)
-        self.assertEqual(cuadro.combo_emisor.currentText(), GOTEO["emisor"])
+        # Proyecto anterior con emisor y manguera sueltos: se conserva mientras no se elija una cinta
+        self.assertTrue(cuadro.antiguo)
+        self.assertIsNone(cuadro.combo_cinta.currentData())
+        self.assertIn(GOTEO["emisor"], cuadro.etiqueta_aviso.text())
         self.assertAlmostEqual(cuadro.caja_azimut.value(), 90.0)
         self.assertFalse(cuadro.casilla_proyecto.isChecked())  # el proyecto ya tiene emisor
         goteo, lote = cuadro.cambios()

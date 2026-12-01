@@ -50,8 +50,11 @@ def capas_de_valvulas(proyecto=None):
 
 def leer_valvulas(capas, crs):
     """Lee todas las válvulas de las capas dadas (transformadas al SRC de la red)."""
+    from ..nucleo.base_datos import valvulas_activas
+    modelos = {v.nombre: v for v in valvulas_activas()}  # el modelo elegido en el bloque de goteo
     valvulas = []
     for capa in capas:
+        nombres_campos = capa.fields().names()
         base = capa.name()
         if base.startswith(PREFIJO_VALVULA):
             base = base[len(PREFIJO_VALVULA):]
@@ -61,7 +64,9 @@ def leer_valvulas(capas, crs):
                 continue
             nombre = base if len(entidades) == 1 else f"{base} #{entidad.id()}"
             punto = geometria_en(capa, entidad, crs).asPoint()
-            valvulas.append(ValvulaMapa(nombre, punto, float(entidad["caudal_lh"]), float(entidad["presion"])))
+            modelo = entidad["modelo"] if "modelo" in nombres_campos else None
+            valvulas.append(ValvulaMapa(nombre, punto, float(entidad["caudal_lh"]), float(entidad["presion"]),
+                                        elemento=modelos.get(modelo) if modelo else None))
     return valvulas
 
 

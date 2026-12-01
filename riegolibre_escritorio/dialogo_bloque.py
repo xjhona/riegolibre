@@ -12,12 +12,13 @@ todos los lotes que no tengan los suyos.
 from typing import Dict, Optional
 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QRadioButton, QSpinBox, QTabWidget,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QTabWidget,
                                QVBoxLayout, QWidget)
 
 from mcp_riegolibre import motor
 
 AUTOMATICA = "Selección automática"
+SIN_MODELO = "Ninguno (solo la pérdida fija de la red)"
 PORTALATERAL = [("inicio", "Al inicio de los laterales"), ("final", "Al final"), ("centro", "Al centro"),
                 ("distancia", "A una distancia del inicio"), ("alto", "En el lado alto"), ("bajo", "En el lado bajo")]
 VALVULA = [("auto", "Automática (cerca de la fuente)"), ("alto", "En el extremo alto"), ("bajo", "En el extremo bajo"),
@@ -122,34 +123,64 @@ class DialogoBloque(QDialog):
     # ------------------------------------------------------------ pestañas
 
     def _pestana_laterales(self):
+        """Como «Tape Properties» del bloque de cinta: una sola lista de cintas (laterales con gotero integrado)
+        de la base de datos; el emisor, el diámetro y el espaciamiento son los de la cinta."""
         v = self.valores
-        c = self.catalogo
-        self.radio_emisor = QRadioButton("Emisor y manguera")
-        self.radio_cinta = QRadioButton("Cinta o lateral con gotero integrado (de la base de datos)")
-        self.combo_emisor = _combo_nombres([e["nombre"] for e in c["emisores"]])
-        self.combo_lateral = _combo_nombres([t["nombre"] for t in c["tuberias_lateral"]])
-        self.combo_cinta = _combo_nombres([x["nombre"] for x in c["cintas"]])
-        _poner_texto(self.combo_emisor, v["emisor"])
-        _poner_texto(self.combo_lateral, v["tuberia_lateral"])
-        cinta = v["cinta"] if isinstance(v["cinta"], str) else ""
-        _poner_texto(self.combo_cinta, cinta)
-        (self.radio_cinta if cinta else self.radio_emisor).setChecked(True)
-        self.radio_emisor.toggled.connect(self._tipo_lateral)
+        self.cintas = {c["nombre"]: c for c in self.catalogo.get("cintas", [])}
+        self.combo_cinta = QComboBox()
+        self.combo_cinta.setMinimumContentsLength(34)
+        for nombre in self.cintas:
+            self.combo_cinta.addItem(nombre, nombre)
+        cinta = v["cinta"]
+        if isinstance(cinta, dict):  # definida en el proyecto (servidor MCP)
+            self.cintas[cinta["nombre"]] = dict(cinta, presion_admisible_m=cinta.get("presion_nominal_m"))
+            self.combo_cinta.addItem(f"{cinta['nombre']} (definida en el proyecto)", cinta)
+            self.combo_cinta.setCurrentIndex(self.combo_cinta.count() - 1)
+        elif cinta:
+            if self.combo_cinta.findData(cinta) < 0:
+                self.combo_cinta.addItem(f"{cinta} (no está en la base de datos)", cinta)
+            self.combo_cinta.setCurrentIndex(self.combo_cinta.findData(cinta))
+        # Proyectos anteriores con emisor y manguera sueltos: se conservan mientras no se elija una cinta
+        self.antiguo = not cinta and bool(v["emisor"] or v["tuberia_lateral"])
+        if self.antiguo or not self.combo_cinta.count():
+            self.combo_cinta.setCurrentIndex(-1)
+        self.combo_cinta.setPlaceholderText("Elija una cinta")
+        self.etiqueta_cinta = QLabel()
+        self.etiqueta_cinta.setWordWrap(True)
+        self.etiqueta_aviso = QLabel()
+        self.etiqueta_aviso.setWordWrap(True)
+        if self.antiguo:
+            self.etiqueta_aviso.setText(
+                f"Este lote usa un emisor suelto («{v['emisor']}») con la manguera «{v['tuberia_lateral']}», "
+                f"cada {float(v['espaciamiento_emisores_m'] or 0):g} m. Se conserva mientras no elija una cinta.")
+        elif not self.cintas:
+            self.etiqueta_aviso.setText("La base de datos no tiene cintas: agréguelas en «Base de datos → "
+                                        "Laterales con gotero».")
 
-        self.caja_espaciamiento = _caja(0.05, 10, 2, " m", 0.05)
-        self.caja_espaciamiento.setValue(float(v["espaciamiento_emisores_m"] or 0.4))
+        self.caja_presion = _caja(0.5, 100, 1, " m", 0.5)
+        self.caja_presion.setToolTip("Presión de entrada de diseño de los laterales: con ella se fija el caudal "
+                                     "nominal de los emisores no autocompensados.")
+        if v["presion_entrada_m"] is not None:
+            self.caja_presion.setValue(float(v["presion_entrada_m"]))
+        self.casilla_presion = QCheckBox("la de la cinta")
+        self.casilla_presion.setChecked(v["presion_entrada_m"] is None)
+        fila_presion = QHBoxLayout()
+        fila_presion.addWidget(self.caja_presion, 1)
+        fila_presion.addWidget(self.casilla_presion)
+
         self.caja_primero = _caja(0, 10, 2, " m", 0.05)
         self.casilla_primero, fila_primero = _opcional(self.caja_primero, v["primer_emisor_m"],
                                                        "medio espaciamiento")
-        tipo = QGroupBox("Lateral")
+        tipo = QGroupBox("Cinta")
         f = QFormLayout(tipo)
-        f.addRow(self.radio_emisor)
-        f.addRow("Emisor:", self.combo_emisor)
-        f.addRow("Manguera:", self.combo_lateral)
-        f.addRow(self.radio_cinta)
         f.addRow("Cinta:", self.combo_cinta)
-        f.addRow("Espaciamiento entre emisores:", self.caja_espaciamiento)
+        f.addRow(self.etiqueta_cinta)
+        f.addRow(self.etiqueta_aviso)
+        f.addRow("Presión de entrada:", fila_presion)
         f.addRow("Primer emisor:", fila_primero)
+        self.combo_cinta.currentIndexChanged.connect(self._cinta_cambiada)
+        self.casilla_presion.toggled.connect(self._cinta_cambiada)
+        self.caja_presion.valueChanged.connect(self._mostrar_cinta)
 
         self.caja_hileras = _caja(0.1, 50, 2, " m", 0.1)
         self.caja_hileras.setValue(float(v["separacion_hileras_m"] or 3.0))
@@ -183,7 +214,7 @@ class DialogoBloque(QDialog):
         for grupo in (tipo, hileras, direccion):
             capa.addWidget(grupo)
         capa.addStretch(1)
-        self._tipo_lateral()
+        self._cinta_cambiada()
         return pagina
 
     def _direccion_en_mapa(self, marcada: bool):
@@ -195,11 +226,41 @@ class DialogoBloque(QDialog):
         """True: la ventana principal pide los dos puntos de la dirección de los laterales tras aceptar."""
         return self.lote is not None and self.casilla_mapa.isChecked()
 
-    def _tipo_lateral(self):
-        emisor = self.radio_emisor.isChecked()
-        self.combo_emisor.setEnabled(emisor)
-        self.combo_lateral.setEnabled(emisor)
-        self.combo_cinta.setEnabled(not emisor)
+    def cinta_elegida(self) -> Optional[dict]:
+        """Los datos de la cinta elegida (como en `motor.catalogo()`), o None."""
+        dato = self.combo_cinta.currentData()
+        if dato is None:
+            return None
+        return self.cintas.get(dato["nombre"] if isinstance(dato, dict) else dato)
+
+    def _cinta_cambiada(self):
+        cinta = self.cinta_elegida()
+        if cinta is not None and self.casilla_presion.isChecked():
+            self.caja_presion.blockSignals(True)
+            self.caja_presion.setValue(float(cinta.get("presion_entrada_m") or 10.0))
+            self.caja_presion.blockSignals(False)
+        self.caja_presion.setEnabled(cinta is not None and not self.casilla_presion.isChecked())
+        self.casilla_presion.setEnabled(cinta is not None)
+        self.etiqueta_aviso.setVisible(cinta is None and bool(self.etiqueta_aviso.text()))
+        self._mostrar_cinta()
+
+    def _mostrar_cinta(self):
+        """Los datos de la cinta, en solo lectura (caudal por emisor y por 100 m a la presión de entrada)."""
+        cinta = self.cinta_elegida()
+        if cinta is None:
+            self.etiqueta_cinta.setText("")
+            return
+        k, x = float(cinta["k_emisor"]), float(cinta["exponente_emisor"])
+        autocompensada = bool(cinta.get("autocompensado", x <= 0.05))
+        caudal = k if autocompensada else k * self.caja_presion.value() ** x
+        espaciamiento = float(cinta["espaciamiento_m"])
+        diametro = float(cinta.get("di_mm") or cinta.get("diametro_interior_mm") or 0)
+        texto = (("Autocompensada" if autocompensada else f"q = {k:.4g}·h^{x:g}")
+                 + f" · {caudal:.2f} L/h por emisor cada {espaciamiento:g} m · DI {diametro:g} mm"
+                 + f" · {caudal / espaciamiento * 100:.1f} L/h por 100 m")
+        if cinta.get("presion_admisible_m"):
+            texto += f" · presión admisible {float(cinta['presion_admisible_m']):g} m"
+        self.etiqueta_cinta.setText(texto)
 
     def _pestana_bloque(self):
         v = self.valores
@@ -237,8 +298,21 @@ class DialogoBloque(QDialog):
         _elegir(self.combo_valvula, v["valvula"])
         self.caja_porcentaje = _caja(0, 100, 1, " %", 5)
         self.caja_porcentaje.setValue(float(v["porcentaje_valvula"]))
+        self.combo_modelo = QComboBox()
+        self.combo_modelo.addItem(SIN_MODELO, None)
+        for modelo in self.catalogo.get("valvulas", []):
+            rango = ""
+            if modelo.get("caudal_max_m3h"):
+                rango = f" ({modelo.get('caudal_min_m3h') or 0:g}–{modelo['caudal_max_m3h']:g} m³/h)"
+            self.combo_modelo.addItem(modelo["nombre"] + rango, modelo["nombre"])
+        if v["modelo_valvula"] and self.combo_modelo.findData(v["modelo_valvula"]) < 0:
+            self.combo_modelo.addItem(f"{v['modelo_valvula']} (no está en la base de datos)", v["modelo_valvula"])
+        _elegir(self.combo_modelo, v["modelo_valvula"])
+        self.combo_modelo.setToolTip("Válvula de la base de datos (H = K·Q^n + C): su pérdida para el caudal de "
+                                     "la subunidad se suma a la pérdida fija de la red.")
         valvula = QGroupBox("Válvula")
         f = QFormLayout(valvula)
+        f.addRow("Modelo:", self.combo_modelo)
         f.addRow("Posición:", self.combo_valvula)
         f.addRow("Porcentaje:", self.caja_porcentaje)
         self.combo_valvula.currentIndexChanged.connect(
@@ -323,7 +397,7 @@ class DialogoBloque(QDialog):
 
     def valores_goteo(self) -> Dict[str, object]:
         """Todos los campos de `GOTEO_POR_OMISION` como quedaron en el cuadro."""
-        cinta = self.radio_cinta.isChecked()
+        dato = self.combo_cinta.currentData()
         porta = self.combo_tuberia_porta.currentText().strip()
         criterio = self.combo_subdivision.currentData()
         subdivision = None
@@ -336,11 +410,15 @@ class DialogoBloque(QDialog):
         def opcional(casilla, caja):
             return None if casilla.isChecked() else caja.value()
 
+        if dato is not None:
+            lateral = {"cinta": dato, "emisor": None, "tuberia_lateral": None, "espaciamiento_emisores_m": None,
+                       "presion_entrada_m": None if self.casilla_presion.isChecked() else self.caja_presion.value()}
+        else:  # sin cinta: queda lo que había (emisor y manguera de un proyecto anterior)
+            v = self.valores
+            lateral = {"cinta": "", "emisor": v["emisor"], "tuberia_lateral": v["tuberia_lateral"],
+                       "espaciamiento_emisores_m": v["espaciamiento_emisores_m"], "presion_entrada_m": None}
         return {
-            "emisor": None if cinta else (self.combo_emisor.currentText().strip() or None),
-            "tuberia_lateral": None if cinta else (self.combo_lateral.currentText().strip() or None),
-            "cinta": (self.combo_cinta.currentText().strip() or None) if cinta else "",
-            "espaciamiento_emisores_m": self.caja_espaciamiento.value(),
+            **lateral,
             "primer_emisor_m": opcional(self.casilla_primero, self.caja_primero),
             "separacion_hileras_m": self.caja_hileras.value(),
             "laterales_por_hilera": self.caja_por_hilera.value(),
@@ -354,6 +432,7 @@ class DialogoBloque(QDialog):
             "distancia_portalateral_m": self.caja_distancia.value(),
             "valvula": self.combo_valvula.currentData(),
             "porcentaje_valvula": self.caja_porcentaje.value(),
+            "modelo_valvula": self.combo_modelo.currentData(),
             "variacion_caudal_max_pct": self.caja_variacion.value(),
             "velocidad_max_portalateral_ms": self.caja_velocidad.value(),
             "presion_entrada_max_m": opcional(self.casilla_presion_max, self.caja_presion_max),
