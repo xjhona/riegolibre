@@ -1,7 +1,8 @@
 # Programa de escritorio sin QGIS (`riegolibre_escritorio/`)
 
 Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corra **sin QGIS**. El prototipo
-`riegolibre_app/` (ventana propia sobre las librerías de QGIS) se retiró del repositorio el 2026-12-01.
+`riegolibre_app/` (ventana propia sobre las librerías de QGIS) se retiró del repositorio el 2026-12-01, y ese mismo día
+también el complemento de QGIS: las menciones al «complemento» de abajo son historia.
 
 ## Arquitectura aprobada (2026-11-26)
 - PySide6 (Qt) con lienzo propio sobre `QGraphicsView`; nada de `import qgis` (`tests/test_escritorio.py` lo revisa).
@@ -12,7 +13,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 - Proyecto: archivo `.riegolibre` = SQLite con los datos del diseño (formato del `…_datos.json` del MCP), parámetros
   de la red, estilos de la barra de capas, archivos (el DEM) y, de copia, el resumen y las geometrías en GeoJSON. Al
   abrir se vuelve a calcular desde los datos.
-- Tema: el de `riegolibre/gui/tema.py` (solo `PALETAS` y `hoja_de_estilo`, que no importan QGIS); textos propios de Qt
+- Tema: `estilo.py` (`PALETAS`, `hoja_de_estilo`; venían de `riegolibre/gui/tema.py`, retirado con el complemento el
+  2026-12-01); textos propios de Qt
   en español con `qtbase_es.qm` (`estilo.traducir_qt`).
 - Pendiente por etapas: 2) edición (dibujar lotes, fuente, matriz con imán, deshacer, bloque por lote, info, tabla);
   3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (hecho el 2026-11-29, ver abajo; la base dentro

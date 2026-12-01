@@ -1,5 +1,10 @@
 # Pendientes de RiegoLibre
 
+**2026-12-01: se retiró el complemento de QGIS** (`riegolibre/gui`, `riegolibre/integracion`, `plugin.py`, iconos,
+`metadata.txt`, el script de instalación y las pruebas `*_qgis.py`), por decisión del usuario. Solo queda el
+programa de escritorio (`riegolibre_escritorio/`) sobre el núcleo (`riegolibre/nucleo/`) y el servidor MCP. La
+lista de abajo es historia: lo que dice del complemento ya no está en el repositorio (sigue en el historial de git).
+
 Estado al 11 de octubre de 2026. Ya están hechos:
 - la calculadora de lateral,
 - la subunidad,
@@ -55,36 +60,23 @@ Estado al 11 de octubre de 2026. Ya están hechos:
 ## Por confirmar
 
 - Aspersión: confirmar los factores de separación por viento (60/50/40 % del diámetro mojado, +5 % en triangular), la regla del 20 % de presión entre boquillas, el primer aspersor a medio espaciamiento, la pérdida del elevador (K = 1 más la fricción del tubo, galvanizado de 0.15 mm) y si el criterio de diseño debe ser la presión media igual a la nominal (hoy) o la presión mínima. Probar la ventana en QGIS con pantalla.
-- Fuente de agua: probar a mano en QGIS el clic con imán, el aviso al reemplazar y que la ventana de la red vuelva sola. Confirmar si el cuadro de la fuente debe pedir datos (elevación, presión de entrada: hoy la cota sale del DEM y la presión de entrada no se usa, ver el pendiente de la presión estática).
-- Tubería matriz dibujada: las pruebas con QGIS pasan (con un lienzo y una interfaz simulados), pero falta probar a mano en QGIS con pantalla el cuadro previo, el trazo con clics (imán, clic derecho, Esc) y el cambio de diámetro de las seleccionadas. Desde el 2026-11-01 la capa «Matriz» y la de nodos («Nodos de la matriz») se crean solas, el cuadro ya no pregunta la capa y hay botones para borrar las seleccionadas o toda la matriz: también sin probar a mano. Los nodos no alteran el cálculo (decisión del usuario, 2026-11-01); hay botón «Insertar nodo en la matriz…» para ponerlos a mano sobre una tubería (como «Mainline Pipe Junction»), también sin probar a mano. Falta ver si conviene el cuadro de símbolo/tamaño/«Permanent» de IRRICAD. Confirmar con el video de IRRICAD: si el cuadro debe abrirse también desde un botón de la barra de QGIS (hoy solo desde la ventana de la red) y si conviene rotular el diámetro en el mapa mientras se dibuja.
-- Importar diseño del MCP: probar a mano en QGIS con Fruveg (proyecto nuevo y guardado): que las capas queden en el GeoPackage, que «Bloque de goteo», «Zonas», «Eliminar bloque», «Información del objeto», «Turnos de riego», «Red principal y bomba», materiales y memoria trabajen sobre los lotes importados. Por confirmar: si los criterios de `red` del diseño (velocidad, presión mínima, pérdidas del cabezal…) deben pasar solos a la ventana de la red (hoy se listan en el informe para ponerlos a mano) y si la importación debe permitir pisar lotes con el mismo nombre (hoy se detiene).
 - Criterio para sugerir el motor comercial: 10 % de margen sobre la potencia al eje (`MARGEN_MOTOR` en `riegolibre/nucleo/memoria.py`).
 - Revisar en un navegador la memoria exportada en HTML.
 - Diámetros por costo: las horas de bombeo del año se reparten por igual entre los turnos y cada turno se bombea con su propia CDT (bomba con variador o regulación). Confirmar si conviene otro criterio, por ejemplo horas distintas por turno.
-- Probar en QGIS la opción «Elegir diámetros por costo total» de la ventana de la red y el selector «Diámetros» del portalateral (ventanas de subunidad y de diseño en el mapa). Las pruebas del motor pasan, pero las ventanas no se pudieron abrir sin QGIS; correr también las pruebas de integración (`test_mapa_qgis` incluye una del telescópico).
 - Portalateral telescópico: el costo se compara con longitud × diámetro². Confirmar si conviene usar los precios de la lista, como en la red principal, y si se deben permitir cambios de material (por ejemplo, de PVC a PE).
 - Trazado automático: confirmar los pesos de la puntuación (60 m por válvula, 2 × portalateral, 4 por metro sin regar, 5 × pendiente), la regla de 55 % de la variación de caudal para los laterales y el peso de la subida del portalateral al elegir el extremo de la válvula (5 m de tubería por metro).
-- Probar en QGIS la ventana «Trazado automático» con un terreno real (las pruebas pasan, pero no se pudo ver el texto de la ventana en modo sin pantalla).
-- Información del objeto: probar el clic en QGIS (las pruebas cubren la búsqueda y la ficha, pero no el clic real con el ratón) y confirmar si falta algún dato de la ficha de IRRICAD (conexiones entre objetos y flujo de purga no existen en RiegoLibre).
-- Topografía: la zona UTM se elige en cada plano (17 S, 18 S…); la ventana recuerda la última usada y muestra el centro del plano en grados para comprobarla. Probar en QGIS la descarga de la imagen satelital y el botón «Abrir vista 3D» (sin la interfaz de QGIS no se pueden probar). Confirmar con otros planos los valores por defecto (celda de 1 m y distancia máxima de 30 m a una curva). Mejora posible: leer la cota de los textos cuando las curvas vienen con elevación 0.
+- Topografía: confirmar con otros planos los valores por defecto (celda de 1 m y distancia máxima de 30 m a una curva). Mejora posible: leer la cota de los textos cuando las curvas vienen con elevación 0.
 - Base de datos de IRRICAD: confirmar que el *Emitter Barb Factor* es una longitud equivalente en metros por emisor (se usa así) y que los caudales de las válvulas están en m³/h. Confirmar si la *Minimum Pressure*, la *Maximum Pressure* y las tolerancias de presión de la zona deben usarse como criterios de diseño (hoy solo se guardan). Probar la ventana en QGIS importando la base real.
 - Bloque de goteo: confirmar que «Spacing» es la separación entre hileras (camas) y «Group Spacing» la de los laterales dentro de una hilera (así se implementó), y que los costados («Sidelands») se miden hasta el eje de la hilera. En modo automático, la dirección se elige entre los lados del lote y los ejes de su rectángulo envolvente (con DEM, se penaliza la pendiente a lo largo de los laterales). Probar la ventana en QGIS con pantalla (las capturas sin pantalla no muestran bien el texto).
 - Diámetros por velocidad: el caudal de cada tramo se toma con el caudal nominal de los emisores; el costo para agrupar los tramos es proporcional al diámetro al cuadrado (confirmar si conviene usar la lista de precios). Valores por defecto: 1.5 m/s, 3 diámetros por rama, 6 m como mínimo cada uno, serie PVC de menor presión nominal. Probar con la base de Rivulis (en este computador solo está el catálogo genérico, cuyo menor PVC es de 63 mm).
-- Probar el complemento con un caso real.
 
 ## Retomar en otro computador
 
-1. Instalar QGIS 3.40.6 LTR.
-2. Clonar el repositorio:
+1. Instalar Python 3.10 o posterior y clonar el repositorio:
    ```
    git clone https://github.com/xjhona/riegolibre.git
    ```
-3. Enlazar el complemento con QGIS y activarlo en *Complementos → Administrar e instalar complementos*:
-   ```
-   powershell -ExecutionPolicy Bypass -File scripts\instalar_desarrollo.ps1
-   ```
-4. Copiar a mano la lista de precios `BaseDatos_Costos_COT-2026-001.csv`. No está en el repositorio porque es un dato comercial. Ábrala una vez desde la ventana de materiales.
-5. Ejecutar las pruebas:
-   ```
-   & "C:\Program Files\QGIS 3.40.6\bin\python-qgis-ltr.bat" -m unittest discover -s tests -t .
-   ```
+2. Instalar las dependencias: `python -m pip install -r requisitos_escritorio.txt`.
+3. Copiar a mano la lista de precios `BaseDatos_Costos_COT-2026-001.csv`. No está en el repositorio porque es un dato comercial.
+4. Ejecutar las pruebas: `python -m unittest discover -s tests -t .`
+5. Abrir el programa con `RiegoLibre_escritorio.bat`.

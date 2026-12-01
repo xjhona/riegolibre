@@ -3,6 +3,8 @@
 Fuente: sesiones de octubre de 2026. El usuario valida la hidráulica y prueba en QGIS; Claude escribe el código.
 
 ## Base del proyecto (2026-10-08)
+- (2026-12-01) **Se retira el complemento de QGIS**: solo queda el programa de escritorio (`riegolibre_escritorio/`,
+  PySide6) sobre el núcleo. Lo que sigue sobre el complemento es historia (está en el historial de git).
 - Plugin de QGIS (no ejecutable propio), motor en Python puro (`riegolibre/nucleo`), licencia GPL-3.0.
 - Primero goteo, después aspersión. Interfaz solo en español. Moneda: USD.
 - Orden acordado: ventana de subunidad → dibujo de bloques y laterales en el mapa → red principal y bomba → materiales.
