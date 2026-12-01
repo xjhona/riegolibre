@@ -9,6 +9,11 @@ Fuente: sesiones de octubre de 2026. El usuario valida la hidráulica y prueba e
 - QGIS ya resuelve CAD/GIS (DEM, CRS, dibujo, impresión); el trabajo se centra en la hidráulica.
 
 ## Réplica de IRRICAD
+- (2026-12-01) **La interfaz no menciona IRRICAD** (ni botones, ni avisos, ni descripciones emergentes, ni filtros de
+  archivo): se replica su comportamiento sin nombrarlo, para evitar problemas legales. El .mdb se presenta como «base
+  de datos de componentes (.mdb)». En el código, comentarios y notas sí se puede citar.
+- (2026-12-01) Cada proyecto lleva su propia base de datos de materiales (copia dentro del proyecto), elegida de una
+  biblioteca de bases; la predeterminada es la de los proyectos nuevos. La base es un JSON propio de RiegoLibre.
 - El «Tape Irrigation Block» es «el corazón de IRRICAD». Un lote = una válvula; laterales por hilera (grupo).
 - Se descartaron «Number of Laterals», «Even Flow» y la pestaña «Flushing».
 - Base de datos: solo importar el .mdb (no exportar), una sola base global, lector .mdb propio en Python.

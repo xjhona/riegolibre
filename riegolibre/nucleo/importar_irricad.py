@@ -137,17 +137,17 @@ def importar_irricad(ruta) -> ResultadoImportacion:
     """Lee un .mdb de IRRICAD y devuelve la base de RiegoLibre equivalente (sin guardarla)."""
     access = BaseAccess(ruta)
     if "Components" not in access.tablas():
-        raise ErrorMdb("El archivo no parece una base de datos de IRRICAD (no tiene la tabla «Components»).")
+        raise ErrorMdb("El archivo no tiene el formato de base de componentes que se puede importar (le falta la tabla «Components»).")
     componentes = access.filas("Components")
     faltan = {"Component Key", "Database Number", "Description", "Reals1"} - set(access.columnas("Components"))
     if faltan:
-        raise ErrorMdb("La tabla «Components» no tiene las columnas de IRRICAD: " + ", ".join(sorted(faltan)))
+        raise ErrorMdb("A la tabla «Components» le faltan las columnas: " + ", ".join(sorted(faltan)))
     emisores = {}
     if "Tapes" in access.tablas():
         emisores = {f["Pipe Key"]: f for f in access.filas("Tapes")}
 
     componentes.sort(key=lambda f: f.get("Component Key") or 0)
-    base = BaseDatos(origen=f"IRRICAD: {os.path.basename(ruta)}")
+    base = BaseDatos(origen=f"Importada de {os.path.basename(ruta)}")
     resultado = ResultadoImportacion(base)
     nombres_tuberias, nombres_valvulas, nombres_hidraulicos = set(), set(), set()
     for fila in componentes:

@@ -4,16 +4,24 @@
 """Base de datos de materiales: tuberías, laterales con emisor integrado, válvulas y otros
 elementos hidráulicos (filtros, reguladoras, etc.).
 
-Es una sola base para todos los proyectos, guardada en un archivo JSON en la carpeta del
-usuario (ver `ruta_base_usuario`). Mientras no exista, el programa usa los catálogos
-genéricos de `nucleo/datos`.
+Es un formato propio de RiegoLibre (JSON); un .mdb solo se lee al importarlo. Hay tres lugares:
+
+- la base predeterminada del equipo (`ruta_base_usuario`): la usa el complemento de QGIS y la reciben los
+  proyectos nuevos del programa de escritorio;
+- la biblioteca (`carpeta_biblioteca`): varias bases con nombre (por fabricante, por cliente…);
+- la base del proyecto: el programa de escritorio guarda una copia dentro de cada proyecto y la deja activa con
+  `usar_base_proyecto` (o, mientras dura un cálculo, con `con_base_proyecto`).
+
+Sin ninguna base, el programa usa los catálogos genéricos de `nucleo/datos`.
 """
 
+import contextlib
 import json
 import os
+import re
 import shutil
 from dataclasses import asdict, dataclass, field, fields
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .emisores import Emisor
 from .tuberias import Tuberia
@@ -174,6 +182,7 @@ class BaseDatos:
     hidraulicos: List[ElementoHidraulico] = field(default_factory=list)
     emisores: Optional[List[Emisor]] = None  # emisores sueltos; None: los del catálogo genérico
     origen: str = ""
+    nombre: str = ""  # nombre en la biblioteca ("" en bases de antes de la biblioteca)
 
     def tuberias_motor(self, uso=None) -> List[Tuberia]:
         """Tuberías para el cálculo: las de la pestaña Tuberías y las de los laterales con gotero."""
@@ -193,29 +202,24 @@ class BaseDatos:
                 "Válvulas": len(self.valvulas), "Otros hidráulicos": len(self.hidraulicos)}
 
 
-def guardar_base(base: BaseDatos, ruta, respaldo=True):
-    """Guarda la base en JSON. Si ya existía un archivo, lo deja como respaldo «.bak»."""
-    carpeta = os.path.dirname(os.path.abspath(ruta))
-    os.makedirs(carpeta, exist_ok=True)
-    if respaldo and os.path.exists(ruta):
-        shutil.copyfile(ruta, ruta + ".bak")
-    datos = {"version": VERSION, "origen": base.origen,
+def base_a_dict(base: BaseDatos) -> dict:
+    """La base en el formato de su archivo JSON (también se guarda así dentro de un proyecto)."""
+    datos = {"version": VERSION, "nombre": base.nombre, "origen": base.origen,
              "tuberias": [asdict(t) for t in base.tuberias],
              "cintas": [asdict(c) for c in base.cintas],
              "valvulas": [asdict(v) for v in base.valvulas],
              "hidraulicos": [asdict(h) for h in base.hidraulicos]}
     if base.emisores is not None:
         datos["emisores"] = [asdict(e) for e in base.emisores]
-    temporal = ruta + ".tmp"
-    with open(temporal, "w", encoding="utf-8") as archivo:
-        json.dump(datos, archivo, ensure_ascii=False, indent=1)
-    os.replace(temporal, ruta)
-    _cache.clear()
+    return datos
 
 
-def cargar_base(ruta) -> BaseDatos:
-    with open(ruta, encoding="utf-8") as archivo:
-        datos = json.load(archivo)
+def _origen_neutro(origen: str) -> str:
+    """Las bases importadas antes guardaban «IRRICAD: archivo.mdb»; se muestra «Importada de archivo.mdb»."""
+    return re.sub(r"^IRRICAD:\s*", "Importada de ", origen or "")
+
+
+def base_de_dict(datos: dict) -> BaseDatos:
     emisores = datos.get("emisores")
     return BaseDatos(
         tuberias=[_de_dict(RegistroTuberia, t) for t in datos.get("tuberias", [])],
@@ -223,11 +227,29 @@ def cargar_base(ruta) -> BaseDatos:
         valvulas=[_de_dict(ElementoHidraulico, v) for v in datos.get("valvulas", [])],
         hidraulicos=[_de_dict(ElementoHidraulico, h) for h in datos.get("hidraulicos", [])],
         emisores=None if emisores is None else [_de_dict(Emisor, e) for e in emisores],
-        origen=datos.get("origen", ""))
+        origen=_origen_neutro(datos.get("origen", "")), nombre=datos.get("nombre", "") or "")
+
+
+def guardar_base(base: BaseDatos, ruta, respaldo=True):
+    """Guarda la base en JSON. Si ya existía un archivo, lo deja como respaldo «.bak»."""
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    os.makedirs(carpeta, exist_ok=True)
+    if respaldo and os.path.exists(ruta):
+        shutil.copyfile(ruta, ruta + ".bak")
+    temporal = ruta + ".tmp"
+    with open(temporal, "w", encoding="utf-8") as archivo:
+        json.dump(base_a_dict(base), archivo, ensure_ascii=False, indent=1)
+    os.replace(temporal, ruta)
+    _cache.clear()
+
+
+def cargar_base(ruta) -> BaseDatos:
+    with open(ruta, encoding="utf-8") as archivo:
+        return base_de_dict(json.load(archivo))
 
 
 def ruta_base_usuario():
-    """Archivo de la base del usuario.
+    """Archivo de la base predeterminada del equipo.
 
     Se puede cambiar con la variable de entorno RIEGOLIBRE_BASE; si no, en Windows es
     %APPDATA%/RiegoLibre/base_datos.json y en otros sistemas ~/.config/riegolibre/base_datos.json.
@@ -243,9 +265,12 @@ def ruta_base_usuario():
 
 _cache = {}
 
+# Base del proyecto abierto: {"base": BaseDatos o None (catálogo genérico)}; vacío = la del equipo.
+_proyecto = {}
 
-def base_activa() -> Optional[BaseDatos]:
-    """La base del usuario, o None si todavía no ha importado ni creado ninguna."""
+
+def base_del_equipo() -> Optional[BaseDatos]:
+    """La base predeterminada del equipo (el archivo de `ruta_base_usuario`), o None si no hay."""
     ruta = ruta_base_usuario()
     try:
         marca = os.path.getmtime(ruta)
@@ -254,6 +279,39 @@ def base_activa() -> Optional[BaseDatos]:
     if _cache.get("clave") != (ruta, marca):
         _cache.update(clave=(ruta, marca), base=cargar_base(ruta))
     return _cache["base"]
+
+
+def base_activa() -> Optional[BaseDatos]:
+    """La base con la que se calcula: la del proyecto, si hay uno activo; si no, la del equipo.
+
+    None: el catálogo genérico.
+    """
+    if _proyecto:
+        return _proyecto["base"]
+    return base_del_equipo()
+
+
+def usar_base_proyecto(base: Optional[BaseDatos]):
+    """Deja activa la base de un proyecto (None: el catálogo genérico) en lugar de la del equipo."""
+    _proyecto.clear()
+    _proyecto["base"] = base
+
+
+def soltar_base_proyecto():
+    """Vuelve a la base del equipo."""
+    _proyecto.clear()
+
+
+@contextlib.contextmanager
+def con_base_proyecto(base: Optional[BaseDatos]):
+    """La base de un proyecto activa solo dentro del bloque; al salir queda la que había."""
+    anterior = dict(_proyecto)
+    usar_base_proyecto(base)
+    try:
+        yield
+    finally:
+        _proyecto.clear()
+        _proyecto.update(anterior)
 
 
 def recargar_base():
@@ -280,8 +338,116 @@ def hidraulicos_activos() -> List[ElementoHidraulico]:
 
 
 def desactivar_base():
-    """Vuelve al catálogo genérico: la base del usuario queda guardada como «.bak»."""
+    """El equipo vuelve al catálogo genérico: su base predeterminada queda guardada como «.bak»."""
     ruta = ruta_base_usuario()
     if os.path.exists(ruta):
         os.replace(ruta, ruta + ".bak")
     _cache.clear()
+
+
+# ------------------------------------------------------------ biblioteca de bases
+
+EXTENSION_BIBLIOTECA = ".json"
+
+
+def carpeta_biblioteca() -> str:
+    """Carpeta de la biblioteca: «bases», junto a la base predeterminada del equipo."""
+    return os.path.join(os.path.dirname(os.path.abspath(ruta_base_usuario())), "bases")
+
+
+def nombre_valido(nombre: str) -> str:
+    """El nombre sin los caracteres que no puede llevar un archivo ("" si no queda nada)."""
+    nombre = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", nombre or "")
+    return re.sub(r"\s+", " ", nombre).strip(" .")
+
+
+def nombre_sugerido(base: BaseDatos) -> str:
+    """Nombre de una base sin nombre: el del archivo del que se importó, si no «Base de datos»."""
+    if base.nombre:
+        return base.nombre
+    origen = re.sub(r"^(Importada de|IRRICAD:)\s*", "", base.origen or "")
+    if origen and origen != "Creada en RiegoLibre":
+        return nombre_valido(os.path.splitext(os.path.basename(origen))[0]) or "Base de datos"
+    return "Base de datos"
+
+
+def ruta_en_biblioteca(nombre: str) -> str:
+    limpio = nombre_valido(nombre)
+    if not limpio:
+        raise ValueError("Escriba un nombre para la base de datos.")
+    return os.path.join(carpeta_biblioteca(), limpio + EXTENSION_BIBLIOTECA)
+
+
+def bases_biblioteca() -> List[Tuple[str, str]]:
+    """(nombre, ruta) de las bases de la biblioteca, por nombre."""
+    carpeta = carpeta_biblioteca()
+    try:
+        archivos = os.listdir(carpeta)
+    except OSError:
+        return []
+    bases = [(os.path.splitext(a)[0], os.path.join(carpeta, a)) for a in archivos
+             if a.lower().endswith(EXTENSION_BIBLIOTECA)]
+    return sorted(bases, key=lambda b: b[0].casefold())
+
+
+def existe_en_biblioteca(nombre: str) -> bool:
+    try:
+        return os.path.exists(ruta_en_biblioteca(nombre))
+    except ValueError:
+        return False
+
+
+def cargar_de_biblioteca(nombre: str) -> BaseDatos:
+    """Copia de la base `nombre` de la biblioteca (su nombre es el del archivo)."""
+    base = cargar_base(ruta_en_biblioteca(nombre))
+    base.nombre = nombre_valido(nombre)
+    return base
+
+
+def guardar_en_biblioteca(base: BaseDatos, nombre: Optional[str] = None) -> str:
+    """Guarda una copia de la base en la biblioteca con ese nombre (o el suyo) y lo deja como su nombre.
+
+    Si ya había una con ese nombre, la anterior queda como «.bak». Devuelve la ruta.
+    """
+    nombre = nombre_valido(nombre or base.nombre or nombre_sugerido(base))
+    ruta = ruta_en_biblioteca(nombre)
+    base.nombre = nombre
+    guardar_base(base, ruta)
+    return ruta
+
+
+def eliminar_de_biblioteca(nombre: str):
+    """Quita la base de la biblioteca (queda como «.bak», por si fue un error)."""
+    ruta = ruta_en_biblioteca(nombre)
+    if os.path.exists(ruta):
+        os.replace(ruta, ruta + ".bak")
+
+
+def hacer_predeterminada(base: Optional[BaseDatos]):
+    """Deja una copia de la base como predeterminada del equipo (None: el catálogo genérico)."""
+    if base is None:
+        desactivar_base()
+    else:
+        guardar_base(base, ruta_base_usuario())
+
+
+def llevar_predeterminada_a_biblioteca() -> Optional[str]:
+    """Si la base predeterminada del equipo no está en la biblioteca, la copia ahí (la de antes de que hubiera
+    biblioteca, por ejemplo). Devuelve su nombre, o None si no hay base predeterminada."""
+    base = base_del_equipo()
+    if base is None:
+        return None
+    nombre = nombre_sugerido(base)
+    if not existe_en_biblioteca(nombre):
+        copia = base_de_dict(base_a_dict(base))
+        guardar_en_biblioteca(copia, nombre)
+    if base.nombre != nombre:  # la predeterminada también queda con su nombre
+        copia = base_de_dict(base_a_dict(base))
+        copia.nombre = nombre
+        guardar_base(copia, ruta_base_usuario(), respaldo=False)
+    return nombre
+
+
+def copia_de(base: Optional[BaseDatos]) -> Optional[BaseDatos]:
+    """Copia independiente de una base (para que el proyecto no cambie la de la biblioteca ni la del equipo)."""
+    return None if base is None else base_de_dict(base_a_dict(base))

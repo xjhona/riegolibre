@@ -356,8 +356,17 @@ Primera etapa (2026-11-26):
   riego…**: número de turnos y turno fijo por lote.
 - **Proyecto → Nuevo**: nombre, zona UTM / EPSG, punto donde empezar a dibujar y terreno (llano o plano inclinado).
   Tabla de atributos (lotes y tramos de la matriz) junto a la de subunidades.
-- Proyecto `.riegolibre`: una base SQLite con los datos del diseño, los parámetros, los estilos de capas, el DEM y una
-  copia del resumen y de las geometrías en GeoJSON. Exporta la memoria de cálculo en HTML.
+- Proyecto `.riegolibre`: una base SQLite con los datos del diseño, los parámetros, los estilos de capas, el DEM, la
+  base de datos de materiales del proyecto y una copia del resumen y de las geometrías en GeoJSON. Exporta la memoria
+  de cálculo en HTML.
+- **Base de datos de cada proyecto** (2026-12-01): el proyecto guarda dentro de su archivo una copia de la base de
+  materiales con que se diseña, así se abre igual en otro equipo y no cambia si después se edita la base de origen.
+  **Configuración → Biblioteca de bases de datos…** reúne varias bases con nombre (`%APPDATA%\RiegoLibre\bases\`):
+  importar un .mdb, usar una en el proyecto, elegir la predeterminada de los proyectos nuevos (es
+  `base_datos.json`, la misma del complemento) y eliminar. **Configuración → Configuración… → Riego: diseño** muestra
+  la base del proyecto, con «Actualizar desde la biblioteca» y «Catálogo genérico». **Base de datos de materiales…**
+  edita la del proyecto y la puede guardar en la biblioteca. La base es un JSON propio de RiegoLibre; el .mdb solo
+  se lee al importarlo.
 
 Siguientes etapas: terreno (DEM, DXF, satelital), las demás ventanas del complemento, planos e instalador. Detalle en
 `docs/notas/programa-escritorio.md`; pruebas en `tests/test_escritorio.py` y `tests/test_escritorio_edicion.py`.

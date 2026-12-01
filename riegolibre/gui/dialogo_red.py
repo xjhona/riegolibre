@@ -270,7 +270,7 @@ class DialogoRed(QDialog):
     def _grupo_tuberia_matriz(self):
         grupo = QGroupBox("Tubería matriz")
         capa = QVBoxLayout(grupo)
-        ayuda = QLabel("Dibuje la red principal en el mapa, de la fuente a cada válvula, como en IRRICAD: "
+        ayuda = QLabel("Dibuje la red principal en el mapa, de la fuente a cada válvula: "
                        "elija el diámetro (o «Elegida por el programa») y haga clic punto por punto. Las "
                        "tuberías quedan en la capa «Matriz» y sus uniones en «Nodos de la matriz», que se "
                        "crean solas.")
@@ -292,14 +292,14 @@ class DialogoRed(QDialog):
         capa.addWidget(self.boton_cambiar_diametro)
         self.boton_nodo = QPushButton("Insertar nodo en la matriz…")
         self.boton_nodo.setToolTip(
-            "Pone a mano un nodo (junction) sobre una tubería de «Matriz», como «Mainline Pipe Junction» de "
-            "IRRICAD: clic en cada sitio (quiebre, derivación o tee), Esc para terminar. Los nodos son solo "
+            "Pone a mano un nodo sobre una tubería de «Matriz»: "
+            "clic en cada sitio (quiebre, derivación o tee), Esc para terminar. Los nodos son solo "
             "referencias visuales: no cambian el cálculo hidráulico.")
         self.boton_nodo.clicked.connect(self.insertar_nodo)
         capa.addWidget(self.boton_nodo)
         self.boton_conectar = QPushButton("Conectar válvulas a la matriz…")
         self.boton_conectar.setToolTip(
-            "Como «Valve Connector» de IRRICAD: dibuja en «Matriz» un tramo recto desde cada válvula que no "
+            "Dibuja en «Matriz» un tramo recto desde cada válvula que no "
             "toca la matriz hasta la tubería más cercana, si no pasa de la longitud máxima que se indique. "
             "Hay que hacerlo antes de calcular: todas las válvulas deben estar conectadas.")
         self.boton_conectar.clicked.connect(self.conectar_valvulas)

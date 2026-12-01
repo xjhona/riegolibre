@@ -104,7 +104,7 @@ class DialogoBloque(QDialog):
             "<li>Active la herramienta <b>Bloque de goteo</b> y haga clic en un lote.</li>"
             "<li>Elija la cinta, la separación y la dirección de los laterales (pestaña Laterales), la "
             "posición del portalateral y de la válvula (pestaña Bloque) y el nombre (pestaña Área).</li>"
-            "<li>Como en IRRICAD, la dirección se puede marcar con <b>dos puntos en el mapa</b> (por ejemplo, dos "
+            "<li>La dirección se puede marcar con <b>dos puntos en el mapa</b> (por ejemplo, dos "
             "vértices de un lado del lote: los laterales quedan paralelos a ese lado) y la válvula con <b>un "
             "clic</b> sobre el portalateral. El cursor se pega a los vértices y lados del lote.</li>"
             "<li><b>Vista previa</b> dibuja el bloque sin calcular; <b>Aplicar y calcular</b> crea las capas "
@@ -112,7 +112,7 @@ class DialogoBloque(QDialog):
             "<p>Con <b>Aplicar a los lotes seleccionados</b> se usan los mismos parámetros en varios lotes a "
             "la vez (cada uno con su propia dirección si es automática). Un lote demasiado grande se puede "
             "partir con <b>Subdividir…</b></p>"
-            "<p>Para borrar un bloque use <b>Eliminar bloque…</b>, o como en IRRICAD, <b>Ctrl + clic</b> en el "
+            "<p>Para borrar un bloque use <b>Eliminar bloque…</b>, o <b>Ctrl + clic</b> en el "
             "lote con la herramienta <b>Bloque de goteo</b>. <b>Ctrl + Z</b> lo recupera.</p>")
 
         divisor = QSplitter(Qt.Orientation.Horizontal)
@@ -204,7 +204,7 @@ class DialogoBloque(QDialog):
         formulario_dir.addRow(fila)
         self.boton_dos_puntos = QPushButton("Marcar con dos puntos en el mapa")
         self.boton_dos_puntos.setToolTip(
-            "Como «Block Lateral» de IRRICAD: haga clic en el primer punto y luego en el segundo. Los laterales "
+            "Haga clic en el primer punto y luego en el segundo. Los laterales "
             "van paralelos a esa línea, del lado del primer punto hacia el del segundo (con el portalateral «al "
             "inicio», queda del lado del primer punto). El cursor se pega a los vértices y lados del lote.")
         self.boton_dos_puntos.clicked.connect(self.marcar_direccion)
@@ -261,7 +261,7 @@ class DialogoBloque(QDialog):
         formulario_porta.addRow("Prolongación del extremo:", self.spin_prolongacion_extremo)
         self.boton_portalateral = QPushButton("Dibujar el portalateral en el mapa")
         self.boton_portalateral.setToolTip(
-            "Como «Manual» de IRRICAD: haga clic en los vértices del portalateral (imán a los bordes del lote); "
+            "Haga clic en los vértices del portalateral (imán a los bordes del lote); "
             "clic derecho, doble clic o Intro para terminar. Con la dirección automática, los laterales quedan "
             "perpendiculares a la línea; la línea no puede retroceder respecto de esa perpendicular. Si pasa fuera "
             f"del lote (por un camino, a menos de {CONEXION_LATERAL_MAX_M:g} m), los laterales empiezan en el borde.")
@@ -310,7 +310,7 @@ class DialogoBloque(QDialog):
         self.combo_valvula.currentIndexChanged.connect(self._actualizar)
         formulario_valv.addRow("Posición:", self.combo_valvula)
         self.boton_valvula = QPushButton("Colocar la válvula en el mapa")
-        self.boton_valvula.setToolTip("Como «Place a Point» de IRRICAD: haga clic donde va la válvula; queda en el "
+        self.boton_valvula.setToolTip("Haga clic donde va la válvula; queda en el "
                                       "punto más cercano del portalateral de la vista previa.")
         self.boton_valvula.clicked.connect(self.marcar_valvula)
         self.spin_porcentaje = spin(0, 100, 50, 5, decimales=0, sufijo="%")

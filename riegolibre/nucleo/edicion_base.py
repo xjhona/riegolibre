@@ -93,7 +93,7 @@ CAMPOS = {
               "Desde donde compensa (emisores autocompensados)."),
         Campo("tolerancia_sobre_pct", "Tolerancia de presión por encima (%)", NUMERO),
         Campo("tolerancia_bajo_pct", "Tolerancia de presión por debajo (%)", NUMERO),
-        Campo("tipo_tuberia", "Tipo de tubería", TEXTO, "Código de IRRICAD (LDP, DLN…)."),
+        Campo("tipo_tuberia", "Tipo de tubería", TEXTO, "Código del tipo de tubería en la base importada (LDP, DLN…)."),
     ] + _COMERCIAL_TUBERIA,
     "valvulas": _ELEMENTO,
     "hidraulicos": _ELEMENTO,
@@ -105,7 +105,7 @@ def registros(base: BaseDatos, categoria: str) -> list:
 
 
 def base_nueva() -> BaseDatos:
-    """Base vacía para quien quiere armar sus materiales sin importar la de IRRICAD."""
+    """Base vacía para quien quiere armar sus materiales sin importar una base .mdb."""
     return BaseDatos(origen="Creada en RiegoLibre")
 
 

@@ -201,6 +201,8 @@ class PruebasVentanaDibujo(unittest.TestCase):
         self.addCleanup(parche.stop)
         self.ventana_modulo = ventana
         self.v = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.v.deleteLater)
         self.v._cambiar_proyecto(ProyectoRiego(datos_prueba()), False)
         self.v.proyecto.disenar()

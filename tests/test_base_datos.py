@@ -33,7 +33,7 @@ class PruebasImportacion(unittest.TestCase):
                                                "Válvulas": 2, "Otros hidráulicos": 3})
         self.assertEqual(self.resultado.omitidos_por_pestana, {11: 1})  # bombas: aún no se importan
         self.assertEqual(self.resultado.avisos, [])
-        self.assertEqual(self.base.origen, "IRRICAD: irricad_jet3.mdb")
+        self.assertEqual(self.base.origen, "Importada de irricad_jet3.mdb")
 
     def test_jet4_igual_que_jet3(self):
         self.assertEqual(importar_irricad(JET4).base.resumen(), self.base.resumen())

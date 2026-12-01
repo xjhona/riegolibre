@@ -1,14 +1,15 @@
 # Copyright (C) 2026 Jhonatan Chilet
 # SPDX-License-Identifier: GPL-3.0-only
 # RiegoLibre: software libre; ver los archivos LICENSE y NOTICE (autoría y condiciones adicionales).
-"""Ventana «Configuración», como «Settings» de IRRICAD.
+"""Ventana «Configuración» del programa.
 
 Pestaña «General»: carpeta de trabajo predeterminada, donde empiezan los cuadros de abrir, importar y exportar
 (`carpeta_inicial`).
 
-Pestaña «Riego: diseño» («Irrigation - Design Specific»):
-- Base de datos de componentes: importar un .mdb de IRRICAD (queda como la base de materiales del equipo, la misma
-  que usa el complemento de QGIS: `riegolibre.nucleo.base_datos.ruta_base_usuario()`) o volver al catálogo genérico.
+Pestaña «Riego: diseño»:
+- Base de datos del proyecto: la que el proyecto guarda dentro de su archivo. «…» abre la biblioteca de bases
+  (`dialogo_biblioteca`) para elegir otra; también se puede importar un .mdb a la biblioteca y usarlo, traer los
+  cambios de la base de la biblioteca con el mismo nombre o volver al catálogo genérico.
 - Líneas: grosor de laterales, portalaterales, tubería matriz y red calculada. Se aplican al proyecto abierto;
   «Guardar como predeterminados» los deja para los proyectos nuevos y «Restaurar predeterminados» los vuelve a poner.
 """
@@ -17,23 +18,21 @@ import json
 import os
 from typing import Dict
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from riegolibre.nucleo.base_datos import base_activa, desactivar_base, guardar_base, ruta_base_usuario
-from riegolibre.nucleo.importar_irricad import importar_irricad
-from riegolibre.nucleo.mdb import ErrorMdb
+from riegolibre.nucleo.base_datos import cargar_de_biblioteca, existe_en_biblioteca
 
 from . import estilo
 from .capas import LINEAS_RIEGO, grosores_por_omision, limpiar_grosores
+from .dialogo_biblioteca import (DialogoBiblioteca, descripcion_base, informe_importacion, pedir_e_importar,
+                                 resumen_base)
 
 CLAVE_GROSORES = "configuracion/grosores"
-CLAVE_MDB = "configuracion/base_mdb"  # ruta completa del último .mdb importado
 CLAVE_CARPETA = "configuracion/carpeta_trabajo"  # carpeta predeterminada de los cuadros de abrir y guardar
 CLAVE_ULTIMA = "carpeta"  # última carpeta usada (se recuerda sola)
-FILTRO_MDB = "Base de datos de IRRICAD (*.mdb);;Todos los archivos (*)"
 
 
 def carpeta_de_trabajo() -> str:
@@ -67,28 +66,6 @@ def guardar_grosores_predeterminados(grosores: Dict[str, float]):
     estilo.ajustes().setValue(CLAVE_GROSORES, json.dumps(limpiar_grosores(grosores)))
 
 
-def importar_mdb(ruta: str):
-    """Importa el .mdb de IRRICAD y lo deja como base activa del equipo (lanza ErrorMdb u OSError si no puede)."""
-    resultado = importar_irricad(ruta)
-    guardar_base(resultado.base, ruta_base_usuario())
-    estilo.ajustes().setValue(CLAVE_MDB, os.path.abspath(ruta))
-    return resultado
-
-
-def informe_importacion(resultado) -> str:
-    lineas = ["Base de datos importada:"]
-    lineas += [f"   {titulo}: {cantidad}" for titulo, cantidad in resultado.base.resumen().items()]
-    omitidos = sum(resultado.omitidos_por_pestana.values())
-    if omitidos:
-        lineas.append(f"\n{omitidos} registros de otras pestañas (bombas, aspersores, boquillas…) aún no se usan.")
-    if resultado.avisos:
-        lineas.append("\nAvisos:")
-        lineas += [f"   {aviso}" for aviso in resultado.avisos[:15]]
-        if len(resultado.avisos) > 15:
-            lineas.append(f"   … y {len(resultado.avisos) - 15} más.")
-    return "\n".join(lineas)
-
-
 def _caja_grosor():
     caja = QDoubleSpinBox()
     caja.setRange(0.1, 12.0)
@@ -99,14 +76,16 @@ def _caja_grosor():
 
 
 class DialogoConfiguracion(QDialog):
-    """`estilos`: los estilos de capa del proyecto abierto (Aceptar les pone los grosores en el sitio)."""
+    """`proyecto`: el proyecto abierto. Aceptar pone los grosores en sus estilos de capa; la base se le cambia en el
+    momento (y se emite `base_cambiada`)."""
 
     base_cambiada = Signal()
 
-    def __init__(self, estilos: Dict[str, dict], parent=None):
+    def __init__(self, proyecto, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.estilos = estilos
+        self.proyecto = proyecto
+        self.estilos: Dict[str, dict] = proyecto.estilos_capas
         self.base_fue_cambiada = False
         self.grosores_cambiados = False
 
@@ -173,26 +152,42 @@ class DialogoConfiguracion(QDialog):
     def _pestana_riego(self) -> QWidget:
         pagina = QWidget()
 
-        grupo_base = QGroupBox("Base de datos de componentes")
+        grupo_base = QGroupBox("Base de datos del proyecto")
         self.edit_base = QLineEdit()
         self.edit_base.setReadOnly(True)
-        self.boton_mdb = QToolButton()
-        self.boton_mdb.setText("…")
-        self.boton_mdb.setToolTip("Importar una base de datos de IRRICAD (.mdb)")
-        self.boton_mdb.clicked.connect(self.elegir_mdb)
+        self.boton_biblioteca = QToolButton()
+        self.boton_biblioteca.setText("…")
+        self.boton_biblioteca.setToolTip("Elegir otra base de la biblioteca para este proyecto")
+        self.boton_biblioteca.clicked.connect(self.abrir_biblioteca)
         fila = QHBoxLayout()
         fila.addWidget(self.edit_base, 1)
-        fila.addWidget(self.boton_mdb)
+        fila.addWidget(self.boton_biblioteca)
         self.etiqueta_resumen = QLabel()
         self.etiqueta_resumen.setWordWrap(True)
-        self.boton_generico = QPushButton("Volver al catálogo genérico")
+        self.boton_importar = QPushButton("Importar (.mdb)…")
+        self.boton_importar.setToolTip("Importa una base de componentes de Access a la biblioteca y la usa en el "
+                                       "proyecto")
+        self.boton_importar.clicked.connect(lambda: self.importar())
+        self.boton_actualizar = QPushButton("Actualizar desde la biblioteca")
+        self.boton_actualizar.setToolTip("Trae al proyecto los cambios de la base de la biblioteca con el mismo "
+                                         "nombre")
+        self.boton_actualizar.clicked.connect(self.actualizar_desde_biblioteca)
+        self.boton_generico = QPushButton("Catálogo genérico")
+        self.boton_generico.setToolTip("El proyecto usa los emisores y tuberías genéricos de RiegoLibre")
         self.boton_generico.clicked.connect(self.volver_al_generico)
-        abajo = QHBoxLayout()
-        abajo.addWidget(self.etiqueta_resumen, 1)
-        abajo.addWidget(self.boton_generico, 0, Qt.AlignmentFlag.AlignTop)
+        fila_botones = QHBoxLayout()
+        for boton in (self.boton_importar, self.boton_actualizar, self.boton_generico):
+            fila_botones.addWidget(boton)
+        fila_botones.addStretch()
+        nota = QLabel("La base se guarda dentro del proyecto: se abre igual en otro equipo y no cambia si después "
+                      "se edita la de la biblioteca.")
+        nota.setWordWrap(True)
+        nota.setEnabled(False)
         caja = QVBoxLayout(grupo_base)
         caja.addLayout(fila)
-        caja.addLayout(abajo)
+        caja.addWidget(self.etiqueta_resumen)
+        caja.addLayout(fila_botones)
+        caja.addWidget(nota)
 
         grupo_lineas = QGroupBox("Líneas")
         formulario = QFormLayout(grupo_lineas)
@@ -216,61 +211,52 @@ class DialogoConfiguracion(QDialog):
     # ------------------------------------------------------------ base de datos
 
     def mostrar_base(self):
-        try:
-            base = base_activa()
-        except (OSError, ValueError, TypeError) as error:
-            base = None
-            self.etiqueta_resumen.setText(f"No se pudo leer la base de datos: {error}")
-        ruta_json = ruta_base_usuario()
-        if base is None:
-            self.edit_base.setText("Catálogo genérico de RiegoLibre")
-            if not self.etiqueta_resumen.text():
-                self.etiqueta_resumen.setText("No hay ninguna base importada: se usan los emisores y tuberías "
-                                              "genéricos. Pulse «…» para importar la de IRRICAD.")
-            self.boton_generico.setEnabled(False)
-        else:
-            mdb = estilo.ajustes().value(CLAVE_MDB, "") or ""
-            mostrar = mdb if mdb and base.origen.endswith(os.path.basename(mdb)) else base.origen
-            self.edit_base.setText(mostrar or ruta_json)
-            self.edit_base.setCursorPosition(len(self.edit_base.text()))  # se ve el nombre del archivo
-            self.etiqueta_resumen.setText(" · ".join(f"{t}: {n}" for t, n in base.resumen().items()))
-            self.boton_generico.setEnabled(True)
-        self.edit_base.setToolTip(f"Base de materiales del equipo: {ruta_json}\n"
-                                  "(la misma que usa el complemento de QGIS)")
+        base = self.proyecto.base
+        self.edit_base.setText(descripcion_base(base))
+        self.edit_base.setCursorPosition(0)
+        self.etiqueta_resumen.setText(resumen_base(base))
+        self.boton_generico.setEnabled(base is not None)
+        self.boton_actualizar.setEnabled(base is not None and existe_en_biblioteca(base.nombre))
 
-    def elegir_mdb(self):
-        guardado = estilo.ajustes().value(CLAVE_MDB, "") or ""
-        ruta, _ = QFileDialog.getOpenFileName(self, "Base de datos de IRRICAD", os.path.dirname(guardado), FILTRO_MDB)
-        if not ruta:
-            return
-        if base_activa() is not None:
-            respuesta = QMessageBox.question(
-                self, "RiegoLibre", "Se reemplazará la base de datos actual por la importada.\n"
-                "La actual queda guardada como copia de respaldo (.bak).\n\n¿Continuar?")
-            if respuesta != QMessageBox.StandardButton.Yes:
-                return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            resultado = self.importar(ruta)
-        except (ErrorMdb, OSError) as error:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "RiegoLibre", f"No se pudo importar la base de datos:\n{error}")
-            return
-        QApplication.restoreOverrideCursor()
-        QMessageBox.information(self, "RiegoLibre", informe_importacion(resultado))
+    def abrir_biblioteca(self):
+        dialogo = DialogoBiblioteca(self.proyecto, self)
+        dialogo.base_cambiada.connect(self._base_cambio)
+        dialogo.exec()
+        dialogo.deleteLater()
 
-    def importar(self, ruta: str):
-        resultado = importar_mdb(ruta)
+    def importar(self, ruta: str = None):
+        """Importa un .mdb a la biblioteca y lo deja como base del proyecto."""
+        resultado = pedir_e_importar(self, ruta)
+        if resultado is None:
+            return None
+        self.proyecto.cambiar_base(cargar_de_biblioteca(resultado.base.nombre))
         self._base_cambio()
+        QMessageBox.information(self, "RiegoLibre", informe_importacion(resultado) +
+                                "\n\nEl proyecto usa ahora esta base.")
         return resultado
+
+    def actualizar_desde_biblioteca(self):
+        nombre = self.proyecto.base.nombre
+        respuesta = QMessageBox.question(
+            self, "RiegoLibre", f"La copia de «{nombre}» guardada en el proyecto se reemplazará por la de la "
+            "biblioteca, y el diseño se volverá a calcular.\n\n¿Continuar?")
+        if respuesta != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            base = cargar_de_biblioteca(nombre)
+        except (OSError, ValueError, TypeError) as error:
+            QMessageBox.warning(self, "RiegoLibre", f"No se pudo leer la base «{nombre}»:\n{error}")
+            return
+        self.proyecto.cambiar_base(base)
+        self._base_cambio()
 
     def volver_al_generico(self):
         respuesta = QMessageBox.question(
-            self, "RiegoLibre", "El programa volverá a usar el catálogo genérico de RiegoLibre.\n"
-            "La base actual queda guardada como copia de respaldo (.bak).\n\n¿Continuar?")
+            self, "RiegoLibre", "El proyecto usará el catálogo genérico de RiegoLibre y el diseño se volverá a "
+            "calcular. La base sigue en la biblioteca.\n\n¿Continuar?")
         if respuesta != QMessageBox.StandardButton.Yes:
             return
-        desactivar_base()
+        self.proyecto.cambiar_base(None)
         self._base_cambio()
 
     def _base_cambio(self):

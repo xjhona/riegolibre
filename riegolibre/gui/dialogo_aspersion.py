@@ -103,7 +103,7 @@ class DialogoAspersion(QDialog):
             "<p>La presión de entrada se calcula para que el caudal medio de los aspersores sea el nominal "
             "(presión media igual a la nominal). El lateral cumple si la diferencia de presión entre las "
             "boquillas no pasa el 20 % de la nominal (regla de Christiansen, unos 10 % de caudal).</p>"
-            "<p>Los aspersores del catálogo son genéricos (boquilla de orificio); los de IRRICAD se podrán "
+            "<p>Los aspersores del catálogo son genéricos (boquilla de orificio); los de una base .mdb se podrán "
             "importar cuando se agreguen las pestañas <i>Outlets</i> y <i>Nozzles</i> a la base de datos.</p>")
 
     # ---------------------------------------------------------------- interfaz

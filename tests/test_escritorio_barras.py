@@ -38,6 +38,8 @@ class PruebasBarras(unittest.TestCase):
             parche.start()
             self.addCleanup(parche.stop)
         self.v = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.v.deleteLater)
 
     def test_todos_los_iconos_se_dibujan(self):

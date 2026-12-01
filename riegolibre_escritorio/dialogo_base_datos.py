@@ -5,27 +5,30 @@
 
 Cuatro pestañas (tuberías, laterales con gotero, válvulas y otros hidráulicos) con «Agregar…», «Editar…» (también
 doble clic), «Duplicar» y «Eliminar». El formulario de cada registro se arma con `riegolibre.nucleo.edicion_base`
-(los mismos campos y validaciones del complemento). La base es la del equipo (`ruta_base_usuario()`), la misma del
-complemento de QGIS; importar un .mdb de IRRICAD también se puede desde aquí (además de «Configuración»).
+(los mismos campos y validaciones del complemento). La base es la del proyecto abierto (la copia que guarda su
+archivo): editarla cambia solo este proyecto; «Guardar en la biblioteca» la deja también para otros. Desde aquí se
+puede importar un .mdb a la biblioteca, elegir otra base de la biblioteca o volver al catálogo genérico.
+
+Con `biblioteca=<nombre>` (botón «Editar…» de la biblioteca) edita en cambio esa base de la biblioteca: cada cambio
+se guarda en su archivo (la versión anterior queda como «.bak») y el proyecto abierto no cambia (conserva su copia).
 """
 
 import copy
-import os
+from typing import Optional
 
-from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
-                               QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
+                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from riegolibre.nucleo.base_datos import base_activa, desactivar_base, guardar_base, recargar_base, ruta_base_usuario
+from riegolibre.nucleo.base_datos import (base_del_equipo, cargar_de_biblioteca, existe_en_biblioteca,
+                                          guardar_en_biblioteca, hacer_predeterminada, nombre_sugerido)
 from riegolibre.nucleo.edicion_base import (CAMPOS, CATEGORIAS, NUMERO, NUMERO_OPCIONAL, SI_NO, TEXTO, TITULOS, USOS,
                                             USOS_TUBERIA, base_nueva, duplicar, eliminar_registros,
                                             guardar_registro, registro_nuevo, validar)
-from riegolibre.nucleo.mdb import ErrorMdb
 
-from . import estilo
-from .dialogo_configuracion import CLAVE_MDB, FILTRO_MDB, importar_mdb, informe_importacion
+from .dialogo_biblioteca import (DialogoBiblioteca, descripcion_base, informe_importacion, pedir_e_importar,
+                                 pedir_nombre_y_guardar, resumen_base)
 from .estilo import ROJO
 
 
@@ -183,28 +186,50 @@ class DialogoRegistro(QDialog):
 
 
 class DialogoBaseDatos(QDialog):
-    """`base_cambiada` se emite cada vez que se guarda, importa o deja la base (el diseño se debe recalcular)."""
+    """`proyecto`: el proyecto abierto, cuya base se edita. `base_cambiada` se emite cada vez que la base del
+    proyecto cambia (el diseño se debe recalcular).
+
+    `biblioteca`: nombre de una base de la biblioteca para editarla a ella en vez de la del proyecto (lanza OSError o
+    ValueError si no se puede leer). En ese modo nunca se emite `base_cambiada`.
+    """
 
     base_cambiada = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, proyecto, parent=None, biblioteca: Optional[str] = None):
         super().__init__(parent)
-        self.setWindowTitle("RiegoLibre · Base de datos de materiales")
+        self.proyecto = proyecto
+        self.nombre_biblioteca = biblioteca
+        self.base_biblioteca = cargar_de_biblioteca(biblioteca) if biblioteca else None
+        self._actualizar_predeterminada = None  # en modo biblioteca: la respuesta a «¿también la predeterminada?»
+        self._aviso_proyecto_dado = False
+        if self.en_biblioteca:
+            self.setWindowTitle(f"RiegoLibre · Base de datos de la biblioteca: {biblioteca}")
+        else:
+            self.setWindowTitle("RiegoLibre · Base de datos de materiales")
         self.resize(1200, 680)
 
         self.etiqueta_estado = QLabel()
         self.etiqueta_estado.setWordWrap(True)
         self.etiqueta_estado.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        boton_importar = QPushButton("Importar base de IRRICAD (.mdb)…")
-        boton_importar.clicked.connect(self.elegir_e_importar)
-        boton_carpeta = QPushButton("Abrir carpeta")
-        boton_carpeta.setToolTip("Carpeta donde se guarda la base y su copia de respaldo.")
-        boton_carpeta.clicked.connect(self._abrir_carpeta)
+        self.boton_importar = QPushButton("Importar base (.mdb)…")
+        self.boton_importar.setToolTip("Importa una base de componentes de Access a la biblioteca y la usa en el "
+                                       "proyecto")
+        self.boton_importar.clicked.connect(lambda: self.elegir_e_importar())
+        self.boton_biblioteca = QPushButton("Biblioteca…")
+        self.boton_biblioteca.setToolTip("Elegir otra base para el proyecto, o la predeterminada de los proyectos "
+                                         "nuevos")
+        self.boton_biblioteca.clicked.connect(self.abrir_biblioteca)
+        self.boton_guardar_biblioteca = QPushButton("Guardar en la biblioteca…")
+        self.boton_guardar_biblioteca.setToolTip("Guarda una copia de esta base (con sus cambios) en la biblioteca, "
+                                                 "para usarla en otros proyectos")
+        self.boton_guardar_biblioteca.clicked.connect(self.guardar_en_biblioteca)
         self.boton_generico = QPushButton("Volver al catálogo genérico")
         self.boton_generico.clicked.connect(self.volver_al_generico)
         fila_botones = QHBoxLayout()
-        for boton in (boton_importar, boton_carpeta, self.boton_generico):
+        for boton in (self.boton_importar, self.boton_biblioteca, self.boton_guardar_biblioteca,
+                      self.boton_generico):
             fila_botones.addWidget(boton)
+            boton.setVisible(not self.en_biblioteca)  # en modo biblioteca no aplican
         fila_botones.addStretch()
 
         fila_edicion = QHBoxLayout()
@@ -240,26 +265,36 @@ class DialogoBaseDatos(QDialog):
         principal.addWidget(botones)
         self.actualizar()
 
+    @property
+    def en_biblioteca(self) -> bool:
+        """True si se edita una base de la biblioteca y no la del proyecto."""
+        return self.nombre_biblioteca is not None
+
     # ------------------------------------------------------------ vista
 
     def actualizar(self):
-        ruta = ruta_base_usuario()
-        try:
-            base = base_activa()
-        except (OSError, ValueError, TypeError) as error:
-            base = None
-            QMessageBox.warning(self, "RiegoLibre", f"No se pudo leer la base de datos:\n{ruta}\n\n{error}")
-        if base is None:
+        base = self.base_biblioteca if self.en_biblioteca else self.proyecto.base
+        if self.en_biblioteca:
             self.etiqueta_estado.setText(
-                "<b>Sin base de datos propia.</b> El programa usa el catálogo genérico de RiegoLibre. Importe la "
-                "base de IRRICAD que usa en sus proyectos, o agregue sus propios registros.")
+                f"<b>Base de datos de la biblioteca:</b> {self.nombre_biblioteca} ({resumen_base(base)})<br>"
+                "Cada cambio se guarda en la biblioteca (la versión anterior queda como copia de respaldo .bak). "
+                "Los proyectos que la usan conservan su copia hasta que la actualicen.")
+            registros = (base.tuberias, base.cintas, base.valvulas, base.hidraulicos)
+        elif base is None:
+            self.etiqueta_estado.setText(
+                "<b>El proyecto usa el catálogo genérico de RiegoLibre.</b> Importe una base de componentes "
+                "(.mdb), elija una de la biblioteca o agregue sus propios registros.")
             registros = ([], [], [], [])
         else:
+            biblioteca = ("Está en la biblioteca con este nombre." if existe_en_biblioteca(base.nombre)
+                          else "No está en la biblioteca.")
             self.etiqueta_estado.setText(
-                f"<b>Base de datos activa</b> ({base.origen or 'sin origen'})<br>{ruta}<br>"
-                "El diseño elige las tuberías y los laterales con gotero de esta base.")
+                f"<b>Base de datos del proyecto:</b> {descripcion_base(base)} ({resumen_base(base)})<br>"
+                f"El diseño elige las tuberías y los laterales con gotero de esta base. Los cambios quedan en este "
+                f"proyecto. {biblioteca}")
             registros = (base.tuberias, base.cintas, base.valvulas, base.hidraulicos)
         self.boton_generico.setEnabled(base is not None)
+        self.boton_guardar_biblioteca.setEnabled(base is not None)
         for i, (tabla, titulo, lista) in enumerate(zip(self.tablas, TITULOS_PESTANAS, registros)):
             _llenar(tabla, lista)
             self.pestanas.setTabText(i, f"{titulo} ({len(lista)})")
@@ -272,45 +307,40 @@ class DialogoBaseDatos(QDialog):
             texto = " ".join(tabla.item(fila, c).text() for c in range(tabla.columnCount())).casefold()
             tabla.setRowHidden(fila, not all(p in texto for p in palabras))
 
-    def _abrir_carpeta(self):
-        carpeta = os.path.dirname(ruta_base_usuario())
-        os.makedirs(carpeta, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(carpeta))
+    # ------------------------------------------------------------ importar, elegir o dejar la base
 
-    # ------------------------------------------------------------ importar o dejar la base
-
-    def elegir_e_importar(self):
-        anterior = estilo.ajustes().value(CLAVE_MDB, "") or ""
-        ruta, _ = QFileDialog.getOpenFileName(self, "Base de datos de IRRICAD", os.path.dirname(anterior), FILTRO_MDB)
-        if not ruta:
-            return
-        if base_activa() is not None:
-            respuesta = QMessageBox.question(
-                self, "RiegoLibre", "Se reemplazará la base de datos actual por la importada.\n"
-                "La actual queda guardada como copia de respaldo (.bak).\n\n¿Continuar?")
-            if respuesta != QMessageBox.StandardButton.Yes:
-                return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            resultado = importar_mdb(ruta)
-        except (ErrorMdb, OSError) as error:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "RiegoLibre", f"No se pudo importar la base de datos:\n{error}")
-            return
-        QApplication.restoreOverrideCursor()
+    def _cambio(self):
         self.actualizar()
         self.base_cambiada.emit()
-        QMessageBox.information(self, "RiegoLibre", informe_importacion(resultado))
+
+    def elegir_e_importar(self, ruta: Optional[str] = None):
+        resultado = pedir_e_importar(self, ruta)
+        if resultado is None:
+            return
+        self.proyecto.cambiar_base(cargar_de_biblioteca(resultado.base.nombre))
+        self._cambio()
+        QMessageBox.information(self, "RiegoLibre", informe_importacion(resultado) +
+                                "\n\nEl proyecto usa ahora esta base.")
+
+    def abrir_biblioteca(self):
+        dialogo = DialogoBiblioteca(self.proyecto, self)
+        dialogo.base_cambiada.connect(self._cambio)
+        dialogo.exec()
+        dialogo.deleteLater()
+        self.actualizar()  # pudo cambiar el nombre o la predeterminada
+
+    def guardar_en_biblioteca(self):
+        if self.proyecto.base is not None and pedir_nombre_y_guardar(self, self.proyecto.base):
+            self.actualizar()
 
     def volver_al_generico(self):
         respuesta = QMessageBox.question(
-            self, "RiegoLibre", "El programa volverá a usar el catálogo genérico de RiegoLibre.\n"
-            "La base actual queda guardada como copia de respaldo (.bak).\n\n¿Continuar?")
+            self, "RiegoLibre", "El proyecto usará el catálogo genérico de RiegoLibre. Su base actual se quita del "
+            "proyecto (si la editó y quiere conservarla, guárdela antes en la biblioteca).\n\n¿Continuar?")
         if respuesta != QMessageBox.StandardButton.Yes:
             return
-        desactivar_base()
-        self.actualizar()
-        self.base_cambiada.emit()
+        self.proyecto.cambiar_base(None)
+        self._cambio()
 
     # ------------------------------------------------------------ edición
 
@@ -320,22 +350,70 @@ class DialogoBaseDatos(QDialog):
         filas = sorted({indice.row() for indice in tabla.selectionModel().selectedRows()})
         return CATEGORIAS[self.pestanas.currentIndex()], [tabla.registros[f] for f in filas]
 
-    @staticmethod
-    def _base_para_editar():
-        """La base activa, o una vacía si todavía no hay (se crea al guardar el primer registro)."""
-        try:
-            return base_activa() or base_nueva()
-        except (OSError, ValueError, TypeError):
-            return base_nueva()
+    def _base_para_editar(self):
+        """La base de la biblioteca que se edita; si no, la del proyecto, o una vacía si usa el catálogo genérico
+        (queda en el proyecto al guardar)."""
+        if self.en_biblioteca:
+            return self.base_biblioteca
+        return self.proyecto.base or base_nueva()
 
     def _guardar(self, base):
+        """La base editada queda como la del proyecto (se guarda con él), o se escribe en la biblioteca."""
+        if self.en_biblioteca:
+            self._guardar_en_biblioteca(base)
+            return
+        self.proyecto.cambiar_base(base)
+        self._cambio()
+
+    def _guardar_en_biblioteca(self, base):
+        nombre = self.nombre_biblioteca
         try:
-            guardar_base(base, ruta_base_usuario())
-        except OSError as error:
-            recargar_base()  # descarta los cambios hechos en memoria
-            QMessageBox.warning(self, "RiegoLibre", f"No se pudo guardar la base de datos:\n{error}")
+            guardar_en_biblioteca(base, nombre)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "RiegoLibre",
+                                f"No se pudo guardar la base «{nombre}» en la biblioteca:\n{error}")
+            try:  # la tabla vuelve a mostrar lo que hay en el archivo
+                self.base_biblioteca = cargar_de_biblioteca(nombre)
+            except (OSError, ValueError, TypeError):
+                pass
+            self.actualizar()
+            return
         self.actualizar()
-        self.base_cambiada.emit()
+        self._actualizar_la_predeterminada(base)
+        self._avisar_al_proyecto()
+
+    def _es_predeterminada(self) -> bool:
+        try:
+            predeterminada = base_del_equipo()
+        except (OSError, ValueError, TypeError):
+            return False
+        return predeterminada is not None and nombre_sugerido(predeterminada) == self.nombre_biblioteca
+
+    def _actualizar_la_predeterminada(self, base):
+        """Si la base editada es la predeterminada del equipo, pregunta una vez si también se actualiza esa."""
+        if self._actualizar_predeterminada is None:
+            if not self._es_predeterminada():
+                return
+            respuesta = QMessageBox.question(
+                self, "RiegoLibre", f"«{self.nombre_biblioteca}» es la base predeterminada para los proyectos "
+                "nuevos (y la que usa el complemento de QGIS).\n\n¿Actualizar también la predeterminada con estos "
+                "cambios? (se pregunta una sola vez mientras esta ventana siga abierta)")
+            self._actualizar_predeterminada = respuesta == QMessageBox.StandardButton.Yes
+        if self._actualizar_predeterminada:
+            try:
+                hacer_predeterminada(base)
+            except (OSError, ValueError) as error:
+                QMessageBox.warning(self, "RiegoLibre", f"No se pudo actualizar la base predeterminada:\n{error}")
+
+    def _avisar_al_proyecto(self):
+        """Si el proyecto abierto usa una base con este nombre, avisa (una vez) que conserva su copia."""
+        base = getattr(self.proyecto, "base", None)
+        if self._aviso_proyecto_dado or base is None or base.nombre != self.nombre_biblioteca:
+            return
+        self._aviso_proyecto_dado = True
+        QMessageBox.information(
+            self, "RiegoLibre", f"El proyecto abierto usa una copia de «{self.nombre_biblioteca}» y la conserva sin "
+            "estos cambios. Para traerlos: «Configuración → Riego: diseño → Actualizar desde la biblioteca».")
 
     def agregar(self):
         categoria = CATEGORIAS[self.pestanas.currentIndex()]

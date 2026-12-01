@@ -7,19 +7,23 @@ Tablas:
 
 - `metadatos` (clave, valor): formato, versión del formato, fecha de guardado;
 - `datos` (clave, json): `diseno` (los datos del diseño, formato del servidor MCP), `parametros_red`,
-  `estilos_capas` (la barra de capas) y, si la red
+  `estilos_capas` (la barra de capas), `base_datos` (la copia de la base de materiales del proyecto, en el
+  formato de su archivo JSON; null = el catálogo genérico) y, si la red
   se calculó, `resumen` (el resumen de resultados, para leerlo sin volver a calcular);
 - `archivos` (nombre, contenido): archivos que el proyecto necesita, como el DEM;
 - `entidades` (capa, geometria, propiedades): las geometrías calculadas en GeoJSON, para que otro programa
   pueda leerlas.
 
 Al abrir se vuelve a calcular el diseño a partir de los datos: lo guardado como resultado es solo una copia.
+Un proyecto guardado antes de que el proyecto llevara su base toma una copia de la predeterminada del equipo.
 """
 
 import datetime
 import json
 import os
 import sqlite3
+
+from riegolibre.nucleo.base_datos import base_a_dict, base_de_dict
 
 from .capas import completar_estilos
 from .modelo import ProyectoRiego
@@ -46,7 +50,8 @@ def guardar(proyecto: ProyectoRiego, ruta: str):
                 ("formato", FORMATO), ("version", str(VERSION_FORMATO)),
                 ("guardado", datetime.datetime.now().isoformat(timespec="seconds"))])
             datos = {"diseno": proyecto.datos, "parametros_red": proyecto.parametros_red,
-                     "estilos_capas": proyecto.estilos_capas, "red_calculada": proyecto.red is not None}
+                     "estilos_capas": proyecto.estilos_capas, "red_calculada": proyecto.red is not None,
+                     "base_datos": None if proyecto.base is None else base_a_dict(proyecto.base)}
             if proyecto.subunidades:
                 datos["resumen"] = proyecto.resumen()
             conexion.executemany("INSERT INTO datos VALUES (?, ?)",
@@ -83,7 +88,11 @@ def abrir(ruta: str) -> ProyectoRiego:
         raise ValueError(f"{os.path.basename(ruta)} no es un proyecto de RiegoLibre.")
     if int(meta.get("version", 0)) > VERSION_FORMATO:
         raise ValueError("El proyecto se guardó con una versión más nueva de RiegoLibre; actualice el programa.")
-    proyecto = ProyectoRiego(datos["diseno"], archivos)
+    if "base_datos" in datos:
+        base = None if datos["base_datos"] is None else base_de_dict(datos["base_datos"])
+        proyecto = ProyectoRiego(datos["diseno"], archivos, base=base)
+    else:
+        proyecto = ProyectoRiego(datos["diseno"], archivos)  # de antes: la predeterminada del equipo
     proyecto.parametros_red.update(datos.get("parametros_red", {}))
     proyecto.estilos_capas = completar_estilos(datos.get("estilos_capas"))
     proyecto.ruta = ruta

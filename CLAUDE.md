@@ -23,7 +23,8 @@ Repositorio: https://github.com/xjhona/riegolibre (rama `main`, cuenta gh `xjhon
 
 ## Reglas
 - Mantener el núcleo sin imports de QGIS. Compatibilidad Qt6: enums con nombre completo, `exec()`.
-- Textos de la interfaz solo en español. Moneda USD.
+- Textos de la interfaz solo en español y sin mencionar IRRICAD (decisión legal del usuario; en código y notas sí).
+  Moneda USD.
 - Validar los cálculos con pruebas contra valores teóricos.
 - La zona UTM varía por proyecto (32717, 32718…): nunca fijarla.
 - Commits en español, estilo de los existentes. No subir a GitHub sin que el usuario lo pida. Commitear solo cambios propios.
@@ -50,7 +51,8 @@ Repositorio: https://github.com/xjhona/riegolibre (rama `main`, cuenta gh `xjhon
 Hecho: lateral, subunidad, diseño en el mapa, trazado automático de subunidades, red principal y bomba (botón «Fuente de agua»:
 un clic deja la capa «Fuente» con un solo punto, la reemplaza si ya había; la tubería matriz se
 dibuja a mano con cuadro previo de diámetro, como «Mainline Pipe» de IRRICAD; ya no hay trazado automático de la red; turnos desde
-el mapa, varios equipos de cabezal), materiales y costos, memoria de cálculo, base de datos de materiales (importar IRRICAD + editar),
+el mapa, varios equipos de cabezal), materiales y costos, memoria de cálculo, base de datos de materiales (importar .mdb + editar; en el programa de
+escritorio, una copia por proyecto y biblioteca de bases),
 topografía de CAD + satelital + 3D, lotes y bloque de goteo completo, diámetros por velocidad, información del objeto.
 
 Pendientes principales (lista viva y «Por confirmar» en `PENDIENTES.md`):

@@ -151,7 +151,7 @@ class DialogoRed(QDialog):
             tabla.setRowCount(0)
         if red is None:
             texto = ("<h3>Red principal y bomba</h3><p>Revise los criterios y pulse <b>Calcular</b>. Las válvulas "
-                     "se unen solas a la tubería matriz dibujada (como «Valve Connector» de IRRICAD) y se elige el "
+                     "se unen solas a la tubería matriz dibujada y se elige el "
                      "diámetro de cada tramo.</p>")
             if self.proyecto.error_red:
                 texto += f"<p style='color:{ROJO}'>⚠ {self.proyecto.error_red}</p>"

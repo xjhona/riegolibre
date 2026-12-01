@@ -276,6 +276,8 @@ class PruebasVentana(unittest.TestCase):
         self.mensajes = parche.start()
         self.addCleanup(parche.stop)
         self.ventana = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.ventana.deleteLater)
 
     def test_importar_calcular_guardar_y_abrir(self):

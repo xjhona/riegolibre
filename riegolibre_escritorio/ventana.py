@@ -26,6 +26,7 @@ from .barra_propiedades import BarraPropiedades
 from .capas import aplicar_grosores
 from .menu_mapa import armar_menu
 from .dialogo_base_datos import DialogoBaseDatos
+from .dialogo_biblioteca import DialogoBiblioteca
 from .dialogo_bloque import DialogoBloque
 from .dialogo_configuracion import DialogoConfiguracion, grosores_predeterminados
 from .dialogos import DialogoFicha, DialogoNuevo, DialogoTurnos, TablaAtributos
@@ -128,6 +129,7 @@ class VentanaPrincipal(QMainWindow):
     def __init__(self):
         super().__init__()
         self.proyecto = ProyectoRiego()
+        self.proyecto.activar_base()
         self._indice_iman = (None, None)  # (archivo, IndiceIman) de las líneas de referencia del DXF
         self.dialogo_red: Optional[DialogoRed] = None
         self.dialogo_ficha: Optional[DialogoFicha] = None
@@ -211,7 +213,7 @@ class VentanaPrincipal(QMainWindow):
                                          "Abre el …_datos.json que escribe exportar_proyecto del servidor MCP"),
             "exportar_dxf": self._accion("Exportar a &DXF…", self.exportar_dxf, "Ctrl+E",
                                          "Lotes, laterales, portalaterales, válvulas, matriz, red y dibujo a un DXF por "
-                                         "capas, en coordenadas UTM (como «Export → DXF» de IRRICAD)"),
+                                         "capas, en coordenadas UTM"),
             "exportar_geojson": self._accion("Exportar a &GeoJSON…", self.exportar_geojson, None,
                                              "Subunidades, laterales, válvulas y red calculada para un SIG"),
             "memoria": self._accion("&Memoria de cálculo…", self.abrir_memoria, "Ctrl+M",
@@ -221,7 +223,11 @@ class VentanaPrincipal(QMainWindow):
             "materiales": self._accion("&Lista de materiales y costos…", self.abrir_materiales, "Ctrl+L",
                                        "Metrado del diseño con precios de una lista CSV o de la base de datos"),
             "base_datos": self._accion("&Base de datos de materiales…", self.abrir_base_datos, None,
-                                       "Ver, buscar y editar tuberías, laterales con gotero, válvulas y equipos"),
+                                       "Ver, buscar y editar la base del proyecto: tuberías, laterales con gotero, "
+                                       "válvulas y equipos"),
+            "biblioteca": self._accion("Bi&blioteca de bases de datos…", self.abrir_biblioteca, None,
+                                       "Elegir la base de datos del proyecto, importar bases (.mdb) y la "
+                                       "predeterminada de los proyectos nuevos"),
             "salir": self._accion("&Salir", self.close, QKeySequence.StandardKey.Quit),
             "ver_todo": self._accion("&Toda la extensión", self.lienzo.ver_todo, "Ctrl+Shift+F"),
             "acercar": self._accion("A&cercar", self.lienzo.acercar, QKeySequence.StandardKey.ZoomIn),
@@ -229,7 +235,8 @@ class VentanaPrincipal(QMainWindow):
             "red": self._accion("&Red principal y bomba…", self.abrir_red, "Ctrl+R",
                                 "Une las válvulas a la matriz, dimensiona la red y calcula la bomba"),
             "configuracion": self._accion("&Configuración…", self.configuracion, None,
-                                          "Base de datos de componentes (.mdb de IRRICAD) y grosor de las líneas"),
+                                          "Base de datos del proyecto, carpeta de trabajo y grosor de las "
+                                          "líneas"),
             "acerca": self._accion("&Acerca de RiegoLibre", self.acerca_de),
             "acceso_directo": self._accion("Crear acceso directo en el &escritorio", self.crear_acceso_directo, None,
                                            "Acceso directo «RiegoLibre» con el icono del programa (reemplaza el que "
@@ -240,7 +247,7 @@ class VentanaPrincipal(QMainWindow):
                                   "Emisor, lateral, hileras, portalateral y válvula para todos los lotes"),
             "bloque": self._accion("Bloque de goteo del &lote seleccionado…", self.editar_lote_seleccionado,
                                    "Ctrl+B", "Con una figura cerrada del dibujo seleccionada, la vuelve un "
-                                   "bloque de goteo (como «Tape Irrigation Block» de IRRICAD)"),
+                                   "bloque de goteo"),
             "turnos": self._accion("&Turnos de riego…", self.editar_turnos, "Ctrl+T"),
             "borrar": self._accion("&Borrar lo seleccionado", self.borrar_seleccion),
             "curvas": self._accion("Importar &curvas de nivel (DXF)…", self.importar_curvas, None,
@@ -302,6 +309,7 @@ class VentanaPrincipal(QMainWindow):
         menu = self.menuBar().addMenu("&Configuración")
         menu.addAction(a["configuracion"])
         menu.addAction(a["base_datos"])
+        menu.addAction(a["biblioteca"])
         menu = self.menuBar().addMenu("A&yuda")
         if sys.platform == "win32":
             menu.addAction(a["acceso_directo"])
@@ -777,6 +785,7 @@ class VentanaPrincipal(QMainWindow):
         self._cerrar_informes()
         self.proyecto.cerrar()
         self.proyecto = proyecto
+        self.proyecto.activar_base()
         self.pila.clear()
         self.usar_herramienta("seleccion")
         self.herramientas["seleccion"].seleccionar(None)
@@ -1145,11 +1154,21 @@ class VentanaPrincipal(QMainWindow):
         return imagen_plano(self.lienzo, self.proyecto.extension())
 
     def abrir_base_datos(self):
-        dialogo = DialogoBaseDatos(self)
+        dialogo = DialogoBaseDatos(self.proyecto, self)
         cambios = []
         dialogo.base_cambiada.connect(lambda: cambios.append(True))
         dialogo.exec()
+        dialogo.deleteLater()
         if cambios:  # una sola vez al cerrar: recalcular tras cada registro editado sería lento
+            self.base_cambiada()
+
+    def abrir_biblioteca(self):
+        dialogo = DialogoBiblioteca(self.proyecto, self)
+        cambios = []
+        dialogo.base_cambiada.connect(lambda: cambios.append(True))
+        dialogo.exec()
+        dialogo.deleteLater()
+        if cambios:
             self.base_cambiada()
 
     def _refrescar_informes(self):
@@ -1246,8 +1265,8 @@ class VentanaPrincipal(QMainWindow):
         self._marcar(True)
 
     def configuracion(self):
-        """Ventana «Configuración» (como «Settings» de IRRICAD): base de componentes y grosor de las líneas."""
-        dialogo = DialogoConfiguracion(self.proyecto.estilos_capas, self)
+        """Ventana «Configuración»: base de datos del proyecto, carpeta de trabajo y grosor de las líneas."""
+        dialogo = DialogoConfiguracion(self.proyecto, self)
         dialogo.exec()
         if dialogo.base_fue_cambiada:
             self.base_cambiada()
@@ -1255,7 +1274,11 @@ class VentanaPrincipal(QMainWindow):
             self._estilo_capa(None)
 
     def base_cambiada(self):
-        """Con otra base de materiales se vuelven a calcular todos los lotes (y la red, si estaba calculada)."""
+        """Con otra base de materiales se vuelven a calcular todos los lotes (y la red, si estaba calculada).
+
+        La base va dentro del proyecto: el proyecto queda modificado."""
+        self.proyecto.activar_base()
+        self._marcar(True)
         if self.dialogo_red is not None:  # sus listas de tuberías son de la base anterior
             self.dialogo_red.close()
             self.dialogo_red = None
@@ -1270,7 +1293,7 @@ class VentanaPrincipal(QMainWindow):
                                 "errores:\n\n" + "\n".join(self.proyecto.errores[:10]) +
                                 "\n\nElija otros materiales en «Editar → Bloque de goteo del proyecto».")
         else:
-            self.statusBar().showMessage("Base de datos de componentes cambiada: el diseño se volvió a calcular "
+            self.statusBar().showMessage("Base de datos del proyecto cambiada: el diseño se volvió a calcular "
                                          "con ella.", 15000)
 
     def crear_acceso_directo(self):

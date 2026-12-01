@@ -15,8 +15,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 - Tema: el de `riegolibre/gui/tema.py` (solo `PALETAS` y `hoja_de_estilo`, que no importan QGIS); textos propios de Qt
   en español con `qtbase_es.qm` (`estilo.traducir_qt`).
 - Pendiente por etapas: 2) edición (dibujar lotes, fuente, matriz con imán, deshacer, bloque por lote, info, tabla);
-  3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (hecho el 2026-11-29, ver abajo; falta el
-  catálogo dentro del proyecto); 5) exportar DXF/GeoJSON (hecho, ver abajo), falta planos PDF; 6) icono
+  3) terreno (curvas, lotes y líneas de DXF e imagen satelital: hecho; falta DEM .tif y otras proyecciones); 4) ventanas del complemento (hecho el 2026-11-29, ver abajo; la base dentro
+  del proyecto, el 2026-12-01); 5) exportar DXF/GeoJSON (hecho, ver abajo), falta planos PDF; 6) icono
   propio (hecho), faltan PyInstaller e instalador.
 
 ## Decisiones del usuario
@@ -134,8 +134,8 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
 ## Trampas
 - Diseñar el Fundo demo tarda unos 9 s (todo en Python puro): importar y abrir corren en un hilo (`en_segundo_plano`).
 - `pythonw.exe` no muestra errores: para depurar, `python -m riegolibre_escritorio`.
-- El emisor del diseño debe estar en la base de datos de materiales del equipo; el `.riegolibre` todavía no lleva el
-  catálogo adentro (abrirlo en otro equipo sin esa base falla).
+- La ventana activa la base de su proyecto para todo el proceso (`usar_base_proyecto`): las pruebas que crean una
+  `VentanaPrincipal` deben llamar `soltar_base_proyecto` al terminar, o la base se filtra a las pruebas siguientes.
 - `Tuberia` no es hashable (tiene una lista): agrupar por nombre.
 - Computer use: la ventana es de `pythonw.exe` (pedir acceso con ese nombre); el cuadro Guardar no acepta rutas en
   la carpeta temporal de Claude.
@@ -184,6 +184,39 @@ Pedido del usuario el 2026-11-26: un programa tipo IRRICAD que se instale y corr
   (`disenar(forzar=True)`) y la red si estaba calculada; si el emisor o la tubería del diseño no están en la base
   nueva, avisa que se elijan otros en «Bloque de goteo del proyecto».
 - Las pruebas usan `RIEGOLIBRE_BASE` y un QSettings .ini temporales: nunca tocar la base ni los ajustes del usuario.
+
+## Base de datos de cada proyecto y biblioteca (2026-12-01)
+- Pedido del usuario (captura de «Settings → Irrigation - Design Specific → Component Database» de IRRICAD, que
+  guarda solo la ruta al .mdb): asignar una base a cada proyecto. Se aprobó guardar una **copia dentro del proyecto**
+  (no la ruta: el proyecto se abre igual en otro equipo) más una biblioteca de bases y una predeterminada.
+- `riegolibre/nucleo/base_datos.py`: `BaseDatos.nombre`; `base_del_equipo()` = el archivo `ruta_base_usuario()`
+  (la predeterminada, la del complemento); `base_activa()` = la del proyecto si hay una activa
+  (`usar_base_proyecto`, `soltar_base_proyecto`, `con_base_proyecto` para un bloque), si no la del equipo; None =
+  catálogo genérico. Biblioteca: `carpeta_biblioteca()` = `bases\` junto a la predeterminada, un `<nombre>.json` por
+  base (`guardar_en_biblioteca`, `cargar_de_biblioteca`, `eliminar_de_biblioteca` deja `.bak`);
+  `llevar_predeterminada_a_biblioteca` copia a la biblioteca la base importada antes (nombre = el del .mdb).
+- `ProyectoRiego.base`: copia de la predeterminada al crear (None si no hay); `disenar`, `calcular_red`, `resumen`,
+  `geojson` y `memoria_html` corren con `con_base_proyecto`; los procesos que calculan lotes la reciben en
+  `_iniciar_trabajador`. La ventana la activa en `_cambiar_proyecto`; `base_cambiada` la activa, marca el proyecto
+  como modificado y recalcula todo. En el `.riegolibre`: `datos["base_datos"]` (JSON de la base o null = genérico);
+  un proyecto de antes, sin esa clave, toma la predeterminada.
+- Ventanas: `dialogo_biblioteca.py` (nuevo; también `importar_mdb` y `pedir_e_importar`, que comparten las otras:
+  importar va a la biblioteca con el nombre del archivo, pregunta si reemplaza, y si el equipo no tenía
+  predeterminada la deja como tal); Configuración muestra la base del proyecto («…» = biblioteca, «Importar (.mdb)…»,
+  «Actualizar desde la biblioteca», «Catálogo genérico»); la ventana de la base edita la del proyecto («Guardar en la
+  biblioteca…» con nombre; «Abrir carpeta» pasó a la biblioteca). El complemento de QGIS sigue con la base del equipo.
+- Editar una base de la biblioteca (pedido del usuario: IRRICAD tiene un editor de bases aparte): botón «Editar…» de
+  la biblioteca (deshabilitado sin selección; el doble clic sigue siendo «Usar en este proyecto»). Abre
+  `DialogoBaseDatos(proyecto, parent, biblioteca=nombre)`: mismo editor, pero `_base_para_editar` es la base leída de
+  la biblioteca y `_guardar` la escribe con `guardar_en_biblioteca` (deja `.bak`) en cada cambio; título y etiqueta
+  dicen qué base se edita; se ocultan importar, «Biblioteca…», «Guardar en la biblioteca…» y «Volver al catálogo
+  genérico»; nunca emite `base_cambiada`. Si es la predeterminada del equipo, pregunta una vez por ventana si también
+  la actualiza (`hacer_predeterminada`); si el proyecto abierto usa una base con ese nombre, avisa una vez que conserva
+  su copia y que la trae «Configuración → Riego: diseño → Actualizar desde la biblioteca» (no la cambia sola).
+- Decisión del usuario (2026-12-01): **ningún texto de la interfaz menciona IRRICAD** (riesgo legal). Las bases
+  importadas antes guardaban el origen «IRRICAD: archivo.mdb»; se muestra «Importada de archivo.mdb». En comentarios,
+  docstrings y notas internas sí se puede citar.
+- Falta la prueba a mano del usuario.
 
 ## Barra de iconos y barra de propiedades (2026-11-28)
 - Pedido del usuario con captura de las dos filas de iconos de IRRICAD. Iconos propios (no se copian los de IRRICAD:

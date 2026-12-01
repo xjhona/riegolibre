@@ -11,6 +11,9 @@ principal y la bomba.
 Los datos del diseño tienen el mismo formato que el `…_datos.json` del servidor MCP (lotes, fuente, terreno,
 goteo, red), de modo que un diseño del servidor se abre tal cual y lo que se dibuje en el programa queda en el
 mismo formato.
+
+Cada proyecto lleva su base de datos de materiales (`ProyectoRiego.base`, una copia guardada dentro del archivo;
+None = el catálogo genérico): el diseño y la red se calculan con ella, no con la del equipo.
 """
 
 import copy
@@ -23,6 +26,8 @@ from concurrent.futures.process import BrokenProcessPool
 from typing import Dict, List, Optional
 
 from mcp_riegolibre import motor
+from riegolibre.nucleo.base_datos import (BaseDatos, base_del_equipo, con_base_proyecto, copia_de, nombre_sugerido,
+                                          usar_base_proyecto)
 
 from . import dibujos
 from .capas import completar_estilos
@@ -35,9 +40,10 @@ LOTES_MIN_PARALELO = 4
 _TERRENO_TRABAJADOR: Optional[motor.Terreno] = None
 
 
-def _iniciar_trabajador(datos_terreno: Optional[dict]):
+def _iniciar_trabajador(datos_terreno: Optional[dict], base: Optional[BaseDatos]):
     global _TERRENO_TRABAJADOR
     _TERRENO_TRABAJADOR = motor.Terreno(datos_terreno or None)
+    usar_base_proyecto(base)  # el proceso calcula con la base del proyecto, no con la del equipo
 
 
 def _disenar_en_trabajador(lote: dict, goteo: dict, fuente):
@@ -77,7 +83,10 @@ def _ruta_existente(ruta: str, carpeta: str) -> str:
 class ProyectoRiego:
     """Un proyecto abierto en el programa."""
 
-    def __init__(self, datos: Optional[dict] = None, archivos: Optional[Dict[str, bytes]] = None):
+    def __init__(self, datos: Optional[dict] = None, archivos: Optional[Dict[str, bytes]] = None,
+                 base="predeterminada"):
+        """`base`: la base de materiales del proyecto (None: el catálogo genérico); por omisión, una copia de la
+        predeterminada del equipo."""
         self.datos: dict = copy.deepcopy(datos) if datos else {"nombre": "Proyecto nuevo", "lotes": []}
         self.archivos: Dict[str, bytes] = dict(archivos or {})  # archivos guardados dentro del proyecto (DEM)
         self.parametros_red: dict = self._parametros_iniciales()
@@ -92,6 +101,20 @@ class ProyectoRiego:
         self._cache_lotes: Dict[str, list] = {}  # lotes ya calculados, por sus datos (editar y deshacer es rápido)
         self._curvas = (None, [])  # (archivo, curvas leídas) de las curvas de nivel
         self._dibujo = (None, [])  # (archivo, líneas leídas) de las líneas de referencia del DXF
+        self.base: Optional[BaseDatos] = copia_de(base_del_equipo()) if base == "predeterminada" else base
+        if self.base is not None and not self.base.nombre:  # bases de antes de la biblioteca: el nombre del .mdb
+            self.base.nombre = nombre_sugerido(self.base)
+
+    # ------------------------------------------------------------ base de datos de materiales
+
+    def activar_base(self):
+        """Deja la base del proyecto como la activa del programa (ventanas, informes, listas de tuberías)."""
+        usar_base_proyecto(self.base)
+
+    def cambiar_base(self, base: Optional[BaseDatos]):
+        """Otra base para el proyecto (None: el catálogo genérico). Hay que volver a diseñar con `forzar`."""
+        self.base = base
+        self.activar_base()
 
     # ------------------------------------------------------------ datos
 
@@ -295,6 +318,10 @@ class ProyectoRiego:
         Los lotes cuyos datos no cambiaron no se vuelven a calcular (salvo con `forzar`, por ejemplo si cambió
         la base de datos de materiales).
         """
+        with con_base_proyecto(self.base):
+            self._disenar(forzar)
+
+    def _disenar(self, forzar: bool):
         self.red, self.error_red = None, None
         self.subunidades, self.errores = [], []
         if forzar:
@@ -340,7 +367,7 @@ class ProyectoRiego:
         if len(pendientes) >= LOTES_MIN_PARALELO and trabajadores >= 2:
             try:
                 with ProcessPoolExecutor(trabajadores, initializer=_iniciar_trabajador,
-                                         initargs=(self.terreno.datos,)) as grupo:
+                                         initargs=(self.terreno.datos, self.base)) as grupo:
                     tareas = {clave: grupo.submit(_disenar_en_trabajador, lote, goteo, self.fuente)
                               for clave, lote in pendientes.items()}
                     for clave, tarea in tareas.items():
@@ -380,7 +407,8 @@ class ProyectoRiego:
         cfg.update(self.parametros_red)
         cfg["matriz"] = self.matriz  # en tramos: cada nodo dibujado es un nodo de la red
         try:
-            self.red = motor.disenar_red(self.subunidades, self.fuente, cfg, self.terreno)
+            with con_base_proyecto(self.base):
+                self.red = motor.disenar_red(self.subunidades, self.fuente, cfg, self.terreno)
         except ValueError as error:
             self.error_red = str(error)
             raise
@@ -394,13 +422,16 @@ class ProyectoRiego:
 
     def resumen(self) -> dict:
         """Mismo resumen que el servidor MCP (subunidades, turnos, red, bomba, metrados)."""
-        return self._proyecto_motor().resumen()
+        with con_base_proyecto(self.base):
+            return self._proyecto_motor().resumen()
 
     def geojson(self) -> dict:
-        return self._proyecto_motor().geojson()
+        with con_base_proyecto(self.base):
+            return self._proyecto_motor().geojson()
 
     def memoria_html(self) -> str:
-        return self._proyecto_motor().memoria_html()
+        with con_base_proyecto(self.base):
+            return self._proyecto_motor().memoria_html()
 
     def extension(self):
         """(xmin, ymin, xmax, ymax) de lotes, fuente, matriz y curvas; None si el proyecto está vacío.

@@ -200,7 +200,7 @@ class DialogoBaseDatos(QDialog):
         self.etiqueta_estado = QLabel()
         self.etiqueta_estado.setWordWrap(True)
         self.etiqueta_estado.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        boton_importar = QPushButton("Importar base de IRRICAD (.mdb)…")
+        boton_importar = QPushButton("Importar base de componentes (.mdb)…")
         boton_importar.clicked.connect(self.elegir_e_importar)
         self.boton_carpeta = QPushButton("Abrir carpeta")
         self.boton_carpeta.setToolTip("Carpeta donde se guarda la base y su copia de respaldo.")
@@ -265,7 +265,7 @@ class DialogoBaseDatos(QDialog):
         if base is None:
             self.etiqueta_estado.setText(
                 "<b>Sin base de datos propia.</b> Las ventanas usan el catálogo genérico de RiegoLibre. "
-                "Importe la base de IRRICAD que usa en sus proyectos para trabajar con sus materiales.")
+                "Importe la base de componentes (.mdb) que usa en sus proyectos para trabajar con sus materiales.")
             registros = ([], [], [], [])
         else:
             self.etiqueta_estado.setText(
@@ -297,8 +297,8 @@ class DialogoBaseDatos(QDialog):
     def elegir_e_importar(self):
         ajustes = QgsSettings()
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Base de datos de IRRICAD", ajustes.value(AJUSTE_CARPETA, ""),
-            "Base de datos de IRRICAD (*.mdb);;Todos los archivos (*)")
+            self, "Importar base de datos de componentes", ajustes.value(AJUSTE_CARPETA, ""),
+            "Base de datos de componentes (*.mdb);;Todos los archivos (*)")
         if not ruta:
             return
         ajustes.setValue(AJUSTE_CARPETA, os.path.dirname(ruta))

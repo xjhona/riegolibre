@@ -187,6 +187,8 @@ class PruebasVentanas(_ConCarpeta):
         self.mensajes_base.question.return_value = self.mensajes_base.StandardButton.Yes
         self.modulo_base = dialogo_base_datos
         self.ventana = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.ventana.deleteLater)
         self.ventana._cambiar_proyecto(self.proyecto(), False)
         self.ventana._actualizar()
@@ -200,7 +202,9 @@ class PruebasVentanas(_ConCarpeta):
         self.assertEqual([a.text().replace("&", "") for a in menu.actions()],
                          ["Resultados de la subunidad…", "Lista de materiales y costos…", "Memoria de cálculo…"])
         configuracion = barra.actions()[titulos.index("Configuración")].menu()
-        self.assertIn("Base de datos de materiales…", [a.text().replace("&", "") for a in configuracion.actions()])
+        textos = [a.text().replace("&", "") for a in configuracion.actions()]
+        self.assertIn("Base de datos de materiales…", textos)
+        self.assertIn("Biblioteca de bases de datos…", textos)
         iconos = self.ventana.barra_iconos.actions()
         self.assertIn(self.ventana.acciones["materiales"], iconos)
         self.assertTrue(all(self.ventana.acciones[c].isEnabled() for c in ("subunidad", "materiales", "memoria")))
@@ -285,23 +289,31 @@ class PruebasVentanas(_ConCarpeta):
         self.assertFalse(self.ventana.acciones["materiales"].isEnabled())
 
     def test_base_de_datos_ver_editar_y_recalcular(self):
-        from riegolibre.nucleo.base_datos import base_activa
+        from riegolibre.nucleo.base_datos import (base_activa, base_del_equipo, cargar_de_biblioteca,
+                                                  existe_en_biblioteca)
         from riegolibre.nucleo.edicion_base import CATEGORIAS
-        from riegolibre_escritorio.dialogo_configuracion import importar_mdb
+        from riegolibre_escritorio.dialogo_biblioteca import importar_mdb
         importar_mdb(MDB)
-        d = self.modulo_base.DialogoBaseDatos(self.ventana)
+        proyecto = self.ventana.proyecto
+        proyecto.cambiar_base(cargar_de_biblioteca("irricad_jet4"))
+        d = self.modulo_base.DialogoBaseDatos(proyecto, self.ventana)
         self.addCleanup(d.deleteLater)
         self.assertTrue(d.pestanas.tabText(0).startswith("Tuberías (4)"))
         self.assertTrue(d.boton_generico.isEnabled())
+        self.assertIn("irricad_jet4", d.etiqueta_estado.text())
+        self.assertNotIn("IRRICAD", d.etiqueta_estado.text())
         d.edit_buscar.setText("no-existe-esto")
         self.assertTrue(all(d.tablas[0].isRowHidden(i) for i in range(d.tablas[0].rowCount())))
         d.edit_buscar.clear()
-        # Duplicar la primera tubería guarda la base y avisa
+        # Duplicar la primera tubería cambia la base del proyecto (no la de la biblioteca ni la del equipo) y avisa
         avisos = []
         d.base_cambiada.connect(lambda: avisos.append(True))
         d.tablas[0].selectRow(0)
         d.duplicar_seleccion()
         self.assertEqual(len(base_activa().tuberias), 5)
+        self.assertIs(base_activa(), proyecto.base)
+        self.assertEqual(len(cargar_de_biblioteca("irricad_jet4").tuberias), 4)
+        self.assertEqual(len(base_del_equipo().tuberias), 4)
         self.assertTrue(d.pestanas.tabText(0).startswith("Tuberías (5)"))
         self.assertEqual(avisos, [True])
         # El formulario: un número mal escrito no se guarda
@@ -314,12 +326,36 @@ class PruebasVentanas(_ConCarpeta):
         formulario.accept()
         self.assertIsNone(formulario.registro)
         self.assertIn("no es un número", formulario.etiqueta_error.text())
+        # «Guardar en la biblioteca» con otro nombre deja la base editada para otros proyectos
+        from riegolibre_escritorio import dialogo_biblioteca
+        with mock.patch.object(dialogo_biblioteca.QInputDialog, "getText", return_value=("Mi base: 2026", True)):
+            d.guardar_en_biblioteca()
+        self.assertTrue(existe_en_biblioteca("Mi base 2026"))
+        self.assertEqual(len(cargar_de_biblioteca("Mi base 2026").tuberias), 5)
+        self.assertEqual(proyecto.base.nombre, "Mi base 2026")
         # Eliminar y volver al genérico
         d.tablas[0].selectRow(4)
         d.eliminar()
         self.assertEqual(len(base_activa().tuberias), 4)
         d.volver_al_generico()
         self.assertIsNone(base_activa())
+        self.assertIsNone(proyecto.base)
+
+    def test_agregar_registro_con_el_catalogo_generico(self):
+        from riegolibre.nucleo.base_datos import base_activa, base_del_equipo
+        proyecto = self.ventana.proyecto
+        self.assertIsNone(proyecto.base)
+        d = self.modulo_base.DialogoBaseDatos(proyecto, self.ventana)
+        self.addCleanup(d.deleteLater)
+        self.assertIn("catálogo genérico", d.etiqueta_estado.text())
+        self.assertFalse(d.boton_guardar_biblioteca.isEnabled())
+        with mock.patch.object(self.modulo_base.DialogoRegistro, "exec",
+                               lambda dialogo: (setattr(dialogo, "registro", dialogo.original), True)[1]):
+            d.agregar()
+        self.assertIsNotNone(proyecto.base)  # el proyecto tiene ahora su propia base, con ese registro
+        self.assertIs(base_activa(), proyecto.base)
+        self.assertEqual(len(proyecto.base.tuberias), 1)
+        self.assertIsNone(base_del_equipo())  # el equipo no cambia
 
     def test_abrir_base_recalcula_al_cerrar(self):
         with mock.patch.object(self.modulo_base.DialogoBaseDatos, "exec",

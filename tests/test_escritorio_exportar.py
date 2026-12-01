@@ -181,6 +181,8 @@ class PruebasVentana(_ConProyecto):
             parche.start()
             self.addCleanup(parche.stop)
         self.v = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.v.deleteLater)
         self.v._cambiar_proyecto(self.p, False)
 

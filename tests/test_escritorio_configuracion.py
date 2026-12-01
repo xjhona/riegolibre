@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Jhonatan Chilet
 # SPDX-License-Identifier: GPL-3.0-only
 # RiegoLibre: software libre; ver los archivos LICENSE y NOTICE (autoría y condiciones adicionales).
-"""Ventana «Configuración» del programa de escritorio (como «Settings» de IRRICAD): base de componentes y grosores.
+"""Ventana «Configuración» del programa de escritorio: base de datos del proyecto y grosores.
 
 La base de materiales y los ajustes del programa van a una carpeta temporal: la prueba no toca los del usuario.
 """
@@ -12,7 +12,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from riegolibre.nucleo.base_datos import VARIABLE_RUTA, base_activa, recargar_base
+from riegolibre.nucleo.base_datos import (VARIABLE_RUTA, base_activa, base_del_equipo, bases_biblioteca,
+                                          recargar_base)
 from riegolibre_escritorio.capas import (CAPAS, LINEAS_RIEGO, aplicar_grosores, completar_estilos,
                                          grosores_por_omision, limpiar_grosores)
 from tests.test_escritorio import datos_prueba, escribir
@@ -56,7 +57,7 @@ class PruebasDialogo(unittest.TestCase):
 
     def setUp(self):
         from PySide6.QtCore import QSettings
-        from riegolibre_escritorio import dialogo_configuracion, estilo, ventana
+        from riegolibre_escritorio import dialogo_biblioteca, dialogo_configuracion, estilo, ventana
         self.carpeta = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.carpeta.cleanup)
         self.ruta_base = os.path.join(self.carpeta.name, "RiegoLibre", "base_datos.json")
@@ -64,6 +65,7 @@ class PruebasDialogo(unittest.TestCase):
         parches = [mock.patch.dict(os.environ, {VARIABLE_RUTA: self.ruta_base}),
                    mock.patch.object(estilo, "ajustes", lambda: QSettings(ajustes, QSettings.Format.IniFormat)),
                    mock.patch.object(dialogo_configuracion, "QMessageBox"),
+                   mock.patch.object(dialogo_biblioteca, "QMessageBox"),
                    mock.patch.object(ventana, "QMessageBox")]
         for parche in parches:
             parche.start()
@@ -73,12 +75,17 @@ class PruebasDialogo(unittest.TestCase):
         self.mensajes = dialogo_configuracion.QMessageBox
         self.ventana_mensajes = ventana.QMessageBox
         self.mensajes.question.return_value = self.mensajes.StandardButton.Yes
+        self.mensajes_biblioteca = dialogo_biblioteca.QMessageBox
+        self.mensajes_biblioteca.question.return_value = self.mensajes_biblioteca.StandardButton.Yes
         self.modulo = dialogo_configuracion
+        self.biblioteca = dialogo_biblioteca
         self.ventana = ventana.VentanaPrincipal()
+        from riegolibre.nucleo.base_datos import soltar_base_proyecto
+        self.addCleanup(soltar_base_proyecto)  # la ventana activa la base de su proyecto
         self.addCleanup(self.ventana.deleteLater)
 
     def dialogo(self):
-        d = self.modulo.DialogoConfiguracion(self.ventana.proyecto.estilos_capas, self.ventana)
+        d = self.modulo.DialogoConfiguracion(self.ventana.proyecto, self.ventana)
         self.addCleanup(d.deleteLater)
         return d
 
@@ -92,31 +99,56 @@ class PruebasDialogo(unittest.TestCase):
         d = self.dialogo()
         self.assertEqual(d.edit_base.text(), "Catálogo genérico de RiegoLibre")
         self.assertFalse(d.boton_generico.isEnabled())
+        self.assertFalse(d.boton_actualizar.isEnabled())
         recibida = []
         d.base_cambiada.connect(lambda: recibida.append(True))
 
         resultado = d.importar(MDB)
-        self.assertTrue(os.path.exists(self.ruta_base))
-        self.assertEqual(base_activa().resumen(), resultado.base.resumen())
-        self.assertEqual(d.edit_base.text(), os.path.abspath(MDB))
+        # Queda en la biblioteca con el nombre del archivo, como predeterminada (no había) y en el proyecto
+        self.assertEqual([n for n, _ in bases_biblioteca()], ["irricad_jet4"])
+        self.assertEqual(base_del_equipo().nombre, "irricad_jet4")
+        proyecto = self.ventana.proyecto
+        self.assertEqual(proyecto.base.nombre, "irricad_jet4")
+        self.assertIs(base_activa(), proyecto.base)
+        self.assertEqual(proyecto.base.resumen(), resultado.base.resumen())
+        self.assertEqual(d.edit_base.text(), "irricad_jet4")
+        self.assertIn("Importada de irricad_jet4.mdb", d.etiqueta_resumen.text())
         self.assertIn("Tuberías: 4", d.etiqueta_resumen.text())
+        self.assertNotIn("IRRICAD", d.etiqueta_resumen.text())
         self.assertTrue(d.boton_generico.isEnabled())
+        self.assertTrue(d.boton_actualizar.isEnabled())
         self.assertTrue(d.base_fue_cambiada)
         self.assertEqual(recibida, [True])
-        self.assertIn("Laterales con gotero: 2", self.modulo.informe_importacion(resultado))
+        self.assertIn("Laterales con gotero: 2", self.biblioteca.informe_importacion(resultado))
 
         d.volver_al_generico()
-        self.assertIsNone(base_activa())
-        self.assertTrue(os.path.exists(self.ruta_base + ".bak"))
+        self.assertIsNone(proyecto.base)
+        self.assertIsNone(base_activa())  # el proyecto usa el genérico…
+        self.assertIsNotNone(base_del_equipo())  # …y la predeterminada del equipo sigue ahí
         self.assertEqual(d.edit_base.text(), "Catálogo genérico de RiegoLibre")
+
+    def test_actualizar_desde_la_biblioteca(self):
+        from riegolibre.nucleo.base_datos import cargar_de_biblioteca, guardar_en_biblioteca
+        d = self.dialogo()
+        d.importar(MDB)
+        proyecto = self.ventana.proyecto
+        # Se edita la base de la biblioteca: el proyecto no cambia hasta que se pide
+        base = cargar_de_biblioteca("irricad_jet4")
+        del base.tuberias[0]
+        guardar_en_biblioteca(base)
+        self.assertEqual(len(proyecto.base.tuberias), 4)
+        d.actualizar_desde_biblioteca()
+        self.assertEqual(len(proyecto.base.tuberias), 3)
+        self.assertEqual(len(base_activa().tuberias), 3)
 
     def test_mdb_malo_se_avisa(self):
         d = self.dialogo()
         malo = escribir(self.carpeta.name, "malo.mdb", "no es una base")
-        with mock.patch.object(self.modulo.QFileDialog, "getOpenFileName", return_value=(malo, "")):
-            d.elegir_mdb()
-        self.mensajes.warning.assert_called_once()
+        with mock.patch.object(self.biblioteca.QFileDialog, "getOpenFileName", return_value=(malo, "")):
+            d.importar()
+        self.mensajes_biblioteca.warning.assert_called_once()
         self.assertIsNone(base_activa())
+        self.assertEqual(bases_biblioteca(), [])
         self.assertFalse(d.base_fue_cambiada)
 
     def test_grosores_al_aceptar_y_predeterminados(self):
@@ -196,7 +228,9 @@ class PruebasDialogo(unittest.TestCase):
         v.abrir_red()
         v.dialogo_red.calcular()
         self.assertIsNotNone(v.proyecto.red)
-        self.modulo.importar_mdb(MDB)
+        v.setWindowModified(False)
+        self.biblioteca.importar_mdb(MDB)
+        v.proyecto.cambiar_base(self.biblioteca.cargar_de_biblioteca("irricad_jet4"))
         llamadas = []
         original = v.proyecto.disenar
         with mock.patch.object(v.proyecto, "disenar",
@@ -204,13 +238,14 @@ class PruebasDialogo(unittest.TestCase):
             v.base_cambiada()
         self.assertEqual(llamadas, [True])
         self.assertIsNone(v.dialogo_red)
+        self.assertTrue(v.isWindowModified())  # la base va dentro del proyecto
         # La base de prueba no tiene la manguera del diseño: se avisa para elegir otros materiales
         self.assertEqual(v.tabla_subunidades.rowCount(), 0)
         self.ventana_mensajes.warning.assert_called_once()
         self.assertIn("Bloque de goteo del proyecto", self.ventana_mensajes.warning.call_args[0][2])
 
         # De vuelta al catálogo genérico, el diseño vuelve a calcularse sin errores
-        self.modulo.desactivar_base()
+        v.proyecto.cambiar_base(None)
         self.ventana_mensajes.reset_mock()
         v.base_cambiada()
         self.ventana_mensajes.warning.assert_not_called()
