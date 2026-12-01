@@ -21,8 +21,13 @@ VERDE, ROJO = "#2e7d32", "#c62828"
 
 
 def traducir_qt(aplicacion):
-    """Textos propios de Qt en español (botones «Cerrar», «Guardar», «Cancelar» de los cuadros estándar)."""
-    QLocale.setDefault(QLocale(QLocale.Language.Spanish))
+    """Textos propios de Qt en español (botones «Cerrar», «Guardar», «Cancelar» de los cuadros estándar).
+
+    Números con punto decimal: español de Perú (es_PE), no el genérico (es_ES usa coma y los campos numéricos
+    no aceptaban el punto). Sin separador de miles, para que «1,000» no se confunda con un decimal."""
+    regional = QLocale(QLocale.Language.Spanish, QLocale.Country.Peru)
+    regional.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
+    QLocale.setDefault(regional)
     traductor = QTranslator(aplicacion)
     if traductor.load("qtbase_es", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         aplicacion.installTranslator(traductor)

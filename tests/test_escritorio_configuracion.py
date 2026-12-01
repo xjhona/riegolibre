@@ -263,5 +263,28 @@ class PruebasDialogo(unittest.TestCase):
         self.assertIsNot(v.proyecto.red, red)
 
 
+@unittest.skipUnless(HAY_PYSIDE, "PySide6 no instalado (o se corre dentro de QGIS)")
+class PruebasPuntoDecimal(unittest.TestCase):
+    """Los campos numéricos usan punto decimal (antes, con es_ES, solo aceptaban coma)."""
+
+    def test_campo_acepta_punto(self):
+        from PySide6.QtCore import QLocale
+        from PySide6.QtGui import QValidator
+        from PySide6.QtWidgets import QApplication, QDoubleSpinBox
+        from riegolibre_escritorio.estilo import traducir_qt
+        app = QApplication.instance() or QApplication([])
+        anterior = QLocale()
+        try:
+            traducir_qt(app)
+            campo = QDoubleSpinBox()
+            campo.setDecimals(2)
+            campo.setRange(0, 10000)
+            self.assertEqual(campo.validate("1.5", 3)[0], QValidator.State.Acceptable)
+            campo.setValue(1234.5)
+            self.assertEqual(campo.text(), "1234.50")
+        finally:
+            QLocale.setDefault(anterior)
+
+
 if __name__ == "__main__":
     unittest.main()
